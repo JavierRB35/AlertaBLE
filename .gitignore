@@ -5,5 +5,23 @@
 local.properties
 .idea/
 *.iml
+captures/
+.externalNativeBuild/
+.cxx/
+
+# Build outputs
 *.apk
 *.aab
+
+# Accidental unpacked APK contents at repository root
+/androidx/
+/com/
+/kotlin/
+/org/
+/META-INF/
+/classes.dex
+/DebugProbesKt.bin
+
+# OS/editor
+.DS_Store
+Thumbs.db
