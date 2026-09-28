@@ -1,4 +1,4 @@
-# AlertaBLE v1.1.5
+# AlertaBLE v1.1.7
 
 Primera versión estable para uso personal de **Alerta BLE** sobre el entorno AndroidIDE-Rv2 validado del proyecto.
 
@@ -30,6 +30,14 @@ Para cada Shelly nuevo conviene ejecutar una vez **Comprobar baliza + buzzer She
 
 
 
+
+## Novedades v1.1.7 — endurecimiento tras auditoría
+
+- Una **emergencia real nunca reutiliza una PRUEBA persistida**: al activar vigilancia real se cierra cualquier prueba pendiente y una activación real crea una sesión real con contactos, SIM y textos actuales.
+- La acción **Cancelar prueba** de la notificación abre la misma confirmación vinculada al identificador de alerta que usa una emergencia real; una notificación antigua no puede cancelar una sesión posterior.
+- El SMS informativo de alta ya no se considera enviado por el mero retorno de `SmsManager`: persiste estados **REQUESTED / SENT / DELIVERED / FAILED**, usa callbacks por segmento y conserva en cola los fallos recuperables.
+- La salud de vigilancia comprueba por separado la **SIM seleccionada para llamadas**. Si está sin servicio, el escudo no puede mostrarse como verificado; un estado no comprobable queda degradado.
+- Se añade CI con JDK 17 para ejecutar validaciones, pruebas unitarias y `assembleDebug` sin cambiar el baseline AndroidIDE del teléfono.
 
 ## Novedades v1.1.5 — testigo de vigilancia persistente y ligado a salud real
 
