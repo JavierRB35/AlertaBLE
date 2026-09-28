@@ -13,6 +13,8 @@ checks={
         "const val MAX_ATTEMPTS = 3" in policy,
     "automatic retry stops at FAILED_FINAL":
         '"FAILED_FINAL"' in welcome and 'WelcomeSmsPolicy.exhausted' in welcome,
+    "third in-flight request may finish before budget closes":
+        welcome.index('if(previous?.state=="REQUESTED")') < welcome.index('if(previous?.state=="FAILED_FINAL")'),
     "cooldown gates failed retries":
         'WelcomeSmsPolicy.retryReady' in welcome and 'nextRetryWall' in settings,
     "attempt counter persists before crossing modem boundary":
