@@ -33,6 +33,15 @@ jobs:
           java-version: '17'
           cache: gradle
 
+      - name: Install Android SDK 34 and Build Tools 34.0.4
+        shell: bash
+        run: |
+          SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}"
+          test -n "$SDK_ROOT"
+          SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+          test -x "$SDKMANAGER"
+          yes | "$SDKMANAGER" "platforms;android-34" "build-tools;34.0.4" >/dev/null
+
       - name: Validate project invariants
         run: |
           python3 validation/validate-project.py
