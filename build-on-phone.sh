@@ -19,7 +19,7 @@ sh ./gradlew assembleDebug \
   --no-daemon \
   --max-workers=1 \
   --console=plain \
-  -Pandroid.aapt2FromMavenOverride="$AAPT2"
+  -Pandroid.aapt2FromMavenOverride="$HOME/.androidide/aapt2"
 
 APK="app/build/outputs/apk/debug/app-debug.apk"
 [ -f "$APK" ] || { echo "ERROR: APK no encontrado"; exit 1; }
