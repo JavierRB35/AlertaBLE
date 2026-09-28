@@ -101,8 +101,10 @@ class SettingsStore(private val context: Context) {
         if (pending.none { it.phone == oldPhone }) return
         val updated = pending.filterNot { it.phone == oldPhone || it.phone == contact.phone }.toMutableList()
         updated.add(contact.copy(enabled = true))
-        clearWelcomeSmsTracking(oldPhone)
-        clearWelcomeSmsTracking(contact.phone)
+        if(oldPhone != contact.phone) {
+            clearWelcomeSmsTracking(oldPhone)
+            clearWelcomeSmsTracking(contact.phone)
+        }
         savePendingWelcomeSms(updated)
     }
 
