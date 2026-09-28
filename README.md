@@ -1,4 +1,4 @@
-# AlertaBLE v1.1.7
+# AlertaBLE v1.1.8
 
 Primera versión estable para uso personal de **Alerta BLE** sobre el entorno AndroidIDE-Rv2 validado del proyecto.
 
@@ -31,6 +31,15 @@ Para cada Shelly nuevo conviene ejecutar una vez **Comprobar baliza + buzzer She
 
 
 
+## Novedades v1.1.8 — límite estricto para el SMS de alta
+
+- El SMS informativo al añadir un contacto queda limitado a **3 solicitudes automáticas por contacto**.
+- Los fallos tienen enfriamiento persistente: 1 minuto tras el primer intento y 5 minutos tras el segundo.
+- El tercer intento puede terminar normalmente; si falla o queda sin confirmación, pasa a **FAILED_FINAL** y no vuelve a emitirse automáticamente.
+- Abrir/cerrar la app, entrar en Configuración, reiniciar el proceso o recuperar permisos no reinicia el presupuesto.
+- Editar solo el nombre de un contacto tampoco reinicia el contador.
+- Para permitir otro ciclo de hasta 3 intentos es necesaria una acción explícita en Configuración: **Reintentar SMS de alta bloqueado**.
+- El contador, el estado y el próximo instante de reintento quedan persistidos antes de cruzar el límite con el módem.
 ## Novedades v1.1.7 — endurecimiento tras auditoría
 
 - Una **emergencia real nunca reutiliza una PRUEBA persistida**: al activar vigilancia real se cierra cualquier prueba pendiente y una activación real crea una sesión real con contactos, SIM y textos actuales.
