@@ -1,0 +1,41 @@
+name: Android CI
+
+on:
+  push:
+    branches:
+      - main
+      - 'hardening/**'
+      - 'feature/**'
+      - 'fix/**'
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test-and-build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+
+      - name: Validate project invariants
+        run: |
+          python3 validation/validate-project.py
+          python3 validation/check-hardening-v1.1.7.py
+
+      - name: Unit tests
+        run: sh ./gradlew testDebugUnitTest --no-daemon --max-workers=1 --console=plain
+
+      - name: Assemble debug APK
+        run: sh ./gradlew assembleDebug --no-daemon --max-workers=1 --console=plain
