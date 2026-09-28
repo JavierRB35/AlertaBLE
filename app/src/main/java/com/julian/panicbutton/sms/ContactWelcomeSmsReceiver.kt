@@ -38,8 +38,8 @@ class ContactWelcomeSmsReceiver:BroadcastReceiver() {
                             SmsManager.RESULT_ERROR_NULL_PDU -> "La red rechazó el SMS informativo; pendiente de reintento"
                             else -> "Fallo de envío del SMS informativo (código $resultCode); pendiente de reintento"
                         }
-                        store.markWelcomeSmsFailed(phone,token,detail)
-                        store.log("$name · $detail")
+                        val updated=ContactWelcomeSms.recordFailure(context,phone,token,detail)
+                        store.log("$name · ${updated?.detail ?: detail}")
                     }
                 }
                 "delivered" -> {
