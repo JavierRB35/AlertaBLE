@@ -55,9 +55,8 @@ object ContactWelcomeSms {
             store.removePendingWelcomeSms(phone)
             return@runCatching WelcomeSmsSubmission(previous.parts,false,previous.state)
         }
-        if(previous?.state=="FAILED_FINAL" || (previous!=null && WelcomeSmsPolicy.exhausted(previous.attempts))) {
-            return@runCatching WelcomeSmsSubmission(previous.parts,false,"FAILED_FINAL")
-        }
+        // An in-flight third request is still allowed to finish. The budget is evaluated
+        // only when deciding whether another request may be emitted.
         if(previous?.state=="REQUESTED") {
             val age=now-previous.requestedWall
             if(age in 0 until WelcomeSmsPolicy.CALLBACK_TIMEOUT_MS) {
@@ -68,6 +67,17 @@ object ContactWelcomeSms {
                 "Sin confirmación del módem tras ${WelcomeSmsPolicy.CALLBACK_TIMEOUT_MS/60_000L} min"
             ) ?: previous
             return@runCatching WelcomeSmsSubmission(previous.parts,false,previous.state)
+        }
+        if(previous?.state=="FAILED_FINAL") {
+            return@runCatching WelcomeSmsSubmission(previous.parts,false,"FAILED_FINAL")
+        }
+        if(previous!=null && WelcomeSmsPolicy.exhausted(previous.attempts)) {
+            previous=store.markWelcomeSmsFailed(
+                phone,previous.token,
+                "Máximo de ${WelcomeSmsPolicy.MAX_ATTEMPTS} intentos alcanzado; requiere reintento manual",
+                true,0L
+            ) ?: previous
+            return@runCatching WelcomeSmsSubmission(previous.parts,false,"FAILED_FINAL")
         }
         if(previous?.state=="FAILED" && !WelcomeSmsPolicy.retryReady(
                 previous.state,previous.attempts,now,previous.nextRetryWall
