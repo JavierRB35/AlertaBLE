@@ -6,6 +6,16 @@ import com.julian.panicbutton.model.PanicContact
 import org.json.JSONArray
 import org.json.JSONObject
 
+data class WelcomeSmsTracking(
+    val state:String,
+    val token:String,
+    val parts:Int,
+    val requestedWall:Long,
+    val detail:String,
+    val sent:Set<Int>,
+    val delivered:Set<Int>
+)
+
 class SettingsStore(private val context: Context) {
     private val prefs = RuntimeStorage.preferences(context, "panic_settings")
     private val history get() = if (RuntimeStorage.unlocked(context))
@@ -78,6 +88,7 @@ class SettingsStore(private val context: Context) {
     fun queueWelcomeSms(contact: PanicContact) {
         val pending = pendingWelcomeContacts().filterNot { it.phone == contact.phone }.toMutableList()
         pending.add(contact.copy(enabled = true))
+        clearWelcomeSmsTracking(contact.phone)
         savePendingWelcomeSms(pending)
     }
 
@@ -88,6 +99,8 @@ class SettingsStore(private val context: Context) {
         if (pending.none { it.phone == oldPhone }) return
         val updated = pending.filterNot { it.phone == oldPhone || it.phone == contact.phone }.toMutableList()
         updated.add(contact.copy(enabled = true))
+        clearWelcomeSmsTracking(oldPhone)
+        clearWelcomeSmsTracking(contact.phone)
         savePendingWelcomeSms(updated)
     }
 
@@ -104,6 +117,112 @@ class SettingsStore(private val context: Context) {
             })
         }
         check(prefs.edit().putString("pending_welcome_sms_v1", array.toString()).commit()) { "No se pudo guardar el SMS informativo pendiente" }
+    }
+
+    private fun welcomeTrackingKey(phone:String)="welcome_sms_tracking_v2_${phone.trim()}"
+
+    fun welcomeSmsTracking(phone:String): WelcomeSmsTracking? {
+        val raw=prefs.getString(welcomeTrackingKey(phone),null) ?: return null
+        return runCatching {
+            val o=JSONObject(raw)
+            val sent=o.optJSONArray("sent") ?: JSONArray()
+            val delivered=o.optJSONArray("delivered") ?: JSONArray()
+            WelcomeSmsTracking(
+                o.optString("state",""),
+                o.optString("token",""),
+                o.optInt("parts",0),
+                o.optLong("requestedWall",0L),
+                o.optString("detail",""),
+                (0 until sent.length()).map { sent.getInt(it) }.toSet(),
+                (0 until delivered.length()).map { delivered.getInt(it) }.toSet()
+            )
+        }.getOrNull()
+    }
+
+    private fun saveWelcomeSmsTracking(phone:String,state:WelcomeSmsTracking) {
+        val o=JSONObject().apply {
+            put("state",state.state)
+            put("token",state.token)
+            put("parts",state.parts)
+            put("requestedWall",state.requestedWall)
+            put("detail",state.detail)
+            put("sent",JSONArray(state.sent.sorted()))
+            put("delivered",JSONArray(state.delivered.sorted()))
+        }
+        check(prefs.edit().putString(welcomeTrackingKey(phone),o.toString()).commit()) {
+            "No se pudo guardar el estado del SMS informativo"
+        }
+    }
+
+    fun beginWelcomeSms(contact:PanicContact,token:String,parts:Int) {
+        saveWelcomeSmsTracking(contact.phone,WelcomeSmsTracking(
+            "REQUESTED",token,parts,System.currentTimeMillis(),
+            "Solicitud registrada; esperando confirmación del módem",emptySet(),emptySet()
+        ))
+    }
+
+    fun markWelcomeSmsSentPart(phone:String,token:String,part:Int): WelcomeSmsTracking? {
+        val current=welcomeSmsTracking(phone) ?: return null
+        if(current.token!=token || part !in 0 until current.parts) return null
+        val sent=current.sent+part
+        val complete=sent.size>=current.parts
+        val nextState=when {
+            complete -> "SENT"
+            current.state=="FAILED" -> "FAILED"
+            else -> "REQUESTED"
+        }
+        val updated=current.copy(
+            state=nextState,
+            sent=sent,
+            detail=when {
+                complete -> "SMS enviado; esperando confirmación de entrega"
+                current.state=="FAILED" -> current.detail
+                else -> "Envío confirmado para ${sent.size}/${current.parts} segmento(s)"
+            }
+        )
+        saveWelcomeSmsTracking(phone,updated)
+        return updated
+    }
+
+    fun markWelcomeSmsDeliveredPart(phone:String,token:String,part:Int): WelcomeSmsTracking? {
+        val current=welcomeSmsTracking(phone) ?: return null
+        if(current.token!=token || part !in 0 until current.parts) return null
+        val delivered=current.delivered+part
+        val complete=delivered.size>=current.parts
+        val updated=current.copy(
+            state=if(complete) "DELIVERED" else current.state,
+            delivered=delivered,
+            detail=if(complete) "SMS entregado al destinatario" else "Entrega confirmada para ${delivered.size}/${current.parts} segmento(s)"
+        )
+        saveWelcomeSmsTracking(phone,updated)
+        return updated
+    }
+
+    fun markWelcomeSmsFailed(phone:String,token:String,detail:String): WelcomeSmsTracking? {
+        val current=welcomeSmsTracking(phone) ?: return null
+        if(current.token!=token) return null
+        val updated=current.copy(state="FAILED",detail=detail.take(180))
+        saveWelcomeSmsTracking(phone,updated)
+        return updated
+    }
+
+    fun markWelcomeSmsDeliveryUnconfirmed(phone:String,token:String,detail:String): WelcomeSmsTracking? {
+        val current=welcomeSmsTracking(phone) ?: return null
+        if(current.token!=token) return null
+        val updated=current.copy(
+            state=when(current.state) {
+                "DELIVERED" -> "DELIVERED"
+                "FAILED" -> "FAILED"
+                else -> "SENT"
+            },
+            detail=if(current.state=="FAILED") current.detail else detail.take(180)
+        )
+        saveWelcomeSmsTracking(phone,updated)
+        return updated
+    }
+
+    fun clearWelcomeSmsTracking(phone:String) {
+        prefs.edit().remove(welcomeTrackingKey(phone)).commit()
     }
 
     var smsSim: Int

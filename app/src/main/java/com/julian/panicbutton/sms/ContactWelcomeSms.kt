@@ -1,15 +1,27 @@
 package com.julian.panicbutton.sms
 
 import android.annotation.SuppressLint
+import android.app.PendingIntent
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import android.os.Build
 import android.telephony.SmsManager
 import com.julian.panicbutton.data.SettingsStore
 import com.julian.panicbutton.model.PanicContact
 import com.julian.panicbutton.setup.SimSelection
+import java.util.UUID
+
+data class WelcomeSmsSubmission(
+    val parts:Int,
+    val newlyRequested:Boolean,
+    val state:String
+)
 
 /** One-time information sent automatically when a new emergency contact is added. */
 object ContactWelcomeSms {
+    private const val CALLBACK_TIMEOUT_MS=5*60_000L
+
     fun body(context: Context, contact: PanicContact): String {
         val store = SettingsStore(context)
         val smsOrigin = AlertMessage.normalizePhone(store.smsOriginPhone)
@@ -33,18 +45,65 @@ object ContactWelcomeSms {
     }
 
     @SuppressLint("MissingPermission")
-    fun send(context: Context, contact: PanicContact): Result<Int> = runCatching {
+    fun send(context: Context, contact: PanicContact): Result<WelcomeSmsSubmission> = runCatching {
         SmsSender.problem(context)?.let { error(it) }
+        val phone=AlertMessage.normalizePhone(contact.phone) ?: error("Número de contacto inválido")
+        val safeContact=contact.copy(phone=phone)
+        val store=SettingsStore(context)
+        val previous=store.welcomeSmsTracking(phone)
+        val now=System.currentTimeMillis()
+
+        if(previous?.state=="SENT" || previous?.state=="DELIVERED") {
+            store.removePendingWelcomeSms(phone)
+            return@runCatching WelcomeSmsSubmission(previous.parts,false,previous.state)
+        }
+        if(previous?.state=="REQUESTED" && now-previous.requestedWall in 0 until CALLBACK_TIMEOUT_MS) {
+            return@runCatching WelcomeSmsSubmission(previous.parts,false,"REQUESTED")
+        }
+        if(previous?.state=="REQUESTED") {
+            store.markWelcomeSmsFailed(phone,previous.token,"Sin confirmación del módem tras 5 min; queda pendiente de reintento")
+        }
+
         val sub = SimSelection.sms(context)
         @Suppress("DEPRECATION")
         val manager = if (Build.VERSION.SDK_INT >= 31)
             (context.getSystemService(SmsManager::class.java) ?: error("SMS no disponible")).createForSubscriptionId(sub)
         else SmsManager.getSmsManagerForSubscriptionId(sub)
-        val parts = manager.divideMessage(body(context, contact))
+        val parts = manager.divideMessage(body(context, safeContact))
         check(parts.isNotEmpty() && parts.size <= 10) { "El SMS informativo es demasiado largo" }
-        if (parts.size == 1) manager.sendTextMessage(contact.phone, null, parts[0], null, null)
-        else manager.sendMultipartTextMessage(contact.phone, null, parts, null, null)
-        SettingsStore(context).log("${contact.name} · SMS informativo de alta solicitado (${parts.size} segmento/s)")
-        parts.size
+
+        val token=UUID.randomUUID().toString()
+        store.beginWelcomeSms(safeContact,token,parts.size)
+        try {
+            val sent=ArrayList(parts.indices.map { statusIntent(context,safeContact,token,"sent",it) })
+            val delivered=ArrayList(parts.indices.map { statusIntent(context,safeContact,token,"delivered",it) })
+            if(parts.size==1) manager.sendTextMessage(phone,null,parts[0],sent[0],delivered[0])
+            else manager.sendMultipartTextMessage(phone,null,parts,sent,delivered)
+        } catch(e:Exception) {
+            store.markWelcomeSmsFailed(phone,token,"No se pudo solicitar el SMS (${e.javaClass.simpleName})")
+            throw e
+        }
+        store.log("${safeContact.name} · SMS informativo solicitado (${parts.size} segmento/s); esperando confirmación")
+        WelcomeSmsSubmission(parts.size,true,"REQUESTED")
+    }
+
+    private fun statusIntent(
+        context:Context,
+        contact:PanicContact,
+        token:String,
+        phase:String,
+        part:Int
+    ):PendingIntent {
+        val intent=Intent(context,ContactWelcomeSmsReceiver::class.java)
+            .setData(Uri.parse("alertable://welcome/${Uri.encode(token)}/$phase/$part"))
+            .putExtra("phone",contact.phone)
+            .putExtra("name",contact.name)
+            .putExtra("token",token)
+            .putExtra("phase",phase)
+            .putExtra("part",part)
+        return PendingIntent.getBroadcast(
+            context,0,intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE
+        )
     }
 }

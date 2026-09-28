@@ -533,22 +533,37 @@ class MainActivity : AppCompatActivity() {
     private fun trySendPendingWelcomeSms(showFeedback: Boolean) {
         val pending = store.pendingWelcomeContacts()
         if (pending.isEmpty()) return
-        val first = pending.first()
-        val result = ContactWelcomeSms.send(this, first)
-        result.onSuccess { parts ->
-            store.removePendingWelcomeSms(first.phone)
-            if (showFeedback) Toast.makeText(this, "Contacto añadido · SMS informativo enviado (${parts} segmento${if (parts == 1) "" else "s"})", Toast.LENGTH_LONG).show()
-            // Process any other queued additions without requiring another app restart.
-            if (store.pendingWelcomeContacts().isNotEmpty()) handler.postDelayed({ trySendPendingWelcomeSms(showFeedback = false) }, 1_000L)
-        }.onFailure { error ->
-            if (showFeedback) {
-                AlertDialog.Builder(this)
-                    .setTitle("SMS informativo pendiente")
-                    .setMessage("El contacto se ha guardado. El SMS con las indicaciones se enviará automáticamente cuando la configuración de SMS esté lista.\n\nMotivo: ${error.message ?: "configuración pendiente"}")
-                    .setNegativeButton("Cerrar", null)
-                    .setPositiveButton("Abrir configuración") { _, _ -> startActivity(Intent(this, SettingsActivity::class.java)) }
-                    .show()
-            }
+        var requested=0
+        var waiting=0
+        var firstError:Throwable?=null
+        for(contact in pending) {
+            ContactWelcomeSms.send(this,contact)
+                .onSuccess { submission ->
+                    when {
+                        submission.newlyRequested -> requested++
+                        submission.state=="REQUESTED" -> waiting++
+                    }
+                }
+                .onFailure { if(firstError==null) firstError=it }
+        }
+        if(!showFeedback) return
+        when {
+            requested>0 -> Toast.makeText(
+                this,
+                "Contacto añadido · SMS informativo solicitado. Pendiente de confirmación real de envío",
+                Toast.LENGTH_LONG
+            ).show()
+            waiting>0 -> Toast.makeText(
+                this,
+                "SMS informativo ya solicitado · esperando confirmación del módem",
+                Toast.LENGTH_LONG
+            ).show()
+            firstError!=null -> AlertDialog.Builder(this)
+                .setTitle("SMS informativo pendiente")
+                .setMessage("El contacto se ha guardado. El SMS seguirá pendiente hasta que pueda solicitarse y Android confirme su envío.\n\nMotivo: ${firstError?.message ?: "configuración pendiente"}")
+                .setNegativeButton("Cerrar", null)
+                .setPositiveButton("Abrir configuración") { _, _ -> startActivity(Intent(this, SettingsActivity::class.java)) }
+                .show()
         }
     }
 

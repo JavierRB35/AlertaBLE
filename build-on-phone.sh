@@ -1,6 +1,6 @@
 #!/bin/sh
 set -e
-APP_NAME="AlertaBLE_v1.1.6"
+APP_NAME="AlertaBLE_v1.1.7"
 cd "$(dirname "$0")"
 
 export JAVA_OPTS="-Xmx768m -XX:MaxMetaspaceSize=256m -Dfile.encoding=UTF-8"

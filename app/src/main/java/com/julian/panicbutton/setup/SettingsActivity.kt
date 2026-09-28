@@ -260,14 +260,25 @@ class SettingsActivity:AppCompatActivity() {
     private fun trySendPendingWelcomeSms() {
         val pending = store.pendingWelcomeContacts()
         if (pending.isEmpty()) return
-        var sent = 0
-        for (contact in pending) {
-            val result = ContactWelcomeSms.send(this, contact)
-            if (result.isFailure) break
-            store.removePendingWelcomeSms(contact.phone)
-            sent++
+        var requested=0
+        var waiting=0
+        for(contact in pending) {
+            ContactWelcomeSms.send(this,contact)
+                .onSuccess { submission ->
+                    if(submission.newlyRequested) requested++
+                    else if(submission.state=="REQUESTED") waiting++
+                }
         }
-        if (sent > 0) Toast.makeText(this, "SMS informativo enviado a $sent contacto${if (sent == 1) "" else "s"}", Toast.LENGTH_LONG).show()
+        if(requested>0) Toast.makeText(
+            this,
+            "SMS informativo solicitado a $requested contacto${if(requested==1) "" else "s"} · esperando confirmación de envío",
+            Toast.LENGTH_LONG
+        ).show()
+        else if(waiting>0) Toast.makeText(
+            this,
+            "$waiting SMS informativo${if(waiting==1) "" else "s"} pendiente${if(waiting==1) "" else "s"} de confirmación",
+            Toast.LENGTH_LONG
+        ).show()
     }
 
     private fun appSettings(message:String) { Toast.makeText(this,message,Toast.LENGTH_LONG).show(); launch(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:$packageName"))) }

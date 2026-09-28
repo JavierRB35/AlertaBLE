@@ -205,7 +205,19 @@ class PanicService : Service() {
                 val age=current.age(context)
                 val currentActive=(current.status=="COUNTDOWN" && age in 0 until AlertPolicy.WINDOW_MS) ||
                     (current.status=="OPEN" && current.tracking(context))
-                if(currentActive) {
+                if(currentActive) when(AlertModePolicy.transition(current.test,testMode)) {
+                    AlertModePolicy.Transition.CLOSE_TEST_AND_CREATE_REAL -> {
+                        current.status="CANCELLED"
+                        current.stopQueued("Prueba cerrada al iniciar una emergencia real")
+                        journal.save(current)
+                        settings.log("Prueba persistida cerrada antes de crear una ALERTA real")
+                    }
+                    AlertModePolicy.Transition.REJECT_TEST -> {
+                        settings.status="Existe una alerta real activa; no se inicia una prueba"
+                        settings.log(settings.status)
+                        return null
+                    }
+                    AlertModePolicy.Transition.REUSE -> {
                     val sinceLast=(age-current.lastTriggerAge).coerceAtLeast(0L)
                     if(sinceLast < AlertPolicy.RETRIGGER_COOLDOWN_MS) {
                         settings.log("Pulsación adicional de $source dentro de ${AlertPolicy.RETRIGGER_COOLDOWN_MS/1000} s · se mantiene la alerta actual para evitar duplicados")
@@ -231,6 +243,7 @@ class PanicService : Service() {
                     }
                     settings.log("ALERTA REITERADA por $source · se conservan avisos previos y la secuencia continúa desde el contacto pendiente")
                     journal.save(current); return current
+                    }
                 }
             }
             val contacts=settings.contacts().filter { it.enabled }.mapNotNull { c ->
@@ -339,6 +352,23 @@ class PanicService : Service() {
             }
             CANCEL -> cancel()
             ARM -> if(store.smsConsent) {
+                // Test state is persisted in the alert journal, not only in the in-memory
+                // `simulating` flag. A process death must never leave a PRUEBA session that a
+                // later real activation could inherit.
+                var closedPersistedTest=false
+                AlertStore(this).update { a ->
+                    if(a.test && a.status in setOf("COUNTDOWN","OPEN","UNRESOLVED")) {
+                        a.status="CANCELLED"
+                        a.stopQueued("Prueba cerrada al activar vigilancia real")
+                        closedPersistedTest=true
+                    }
+                }
+                if(closedPersistedTest) {
+                    simulating=false
+                    AlertFeedback.stop()
+                    runCatching { getSystemService(NotificationManager::class.java)?.cancel(EMERGENCY_NOTIFICATION_ID) }
+                    store.log("Prueba pendiente cerrada antes de activar la vigilancia real")
+                }
                 SimSelection.pinDefaults(this)
                 if(!store.monitoringEnabled || store.monitoringStartedWall<=0L) {
                     store.monitoringStartedWall=System.currentTimeMillis()
@@ -552,8 +582,20 @@ class PanicService : Service() {
         }
 
         val sub=SimSelection.sms(this)
-        if(store.callsEnabled && has(Manifest.permission.CALL_PHONE) && runCatching { SimSelection.call(this) }.getOrNull()==null)
-            critical.add("SIM/cuenta de llamadas no disponible")
+        if(store.callsEnabled && has(Manifest.permission.CALL_PHONE)) {
+            val callAccount=runCatching { SimSelection.call(this) }.getOrNull()
+            if(callAccount==null) {
+                critical.add("SIM/cuenta de llamadas no disponible")
+            } else if(has(Manifest.permission.READ_PHONE_STATE)) {
+                when(cascade.mobileService(callAccount)) {
+                    CallCascade.MobileService.UNAVAILABLE ->
+                        critical.add("sin servicio móvil en la SIM seleccionada para llamadas")
+                    CallCascade.MobileService.UNKNOWN ->
+                        advisory.add("estado de red de la SIM de llamadas no comprobable")
+                    CallCascade.MobileService.AVAILABLE -> Unit
+                }
+            }
+        }
         if(!SubscriptionManager.isValidSubscriptionId(sub) || sub==SubscriptionManager.DEFAULT_SUBSCRIPTION_ID) {
             critical.add("SIM de SMS no seleccionada")
         } else if(has(Manifest.permission.READ_PHONE_STATE)) {
@@ -984,8 +1026,17 @@ class PanicService : Service() {
             .setCategory(NotificationCompat.CATEGORY_SERVICE).setPriority(NotificationCompat.PRIORITY_LOW)
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
         if(simulating) {
-            val cancel=PendingIntent.getBroadcast(this,7,Intent(this,ControlReceiver::class.java).setAction(CANCEL),PendingIntent.FLAG_IMMUTABLE)
-            builder.addAction(0,"Cancelar prueba",cancel)
+            val activeTest=runCatching { AlertStore(this).load() }.getOrNull()
+                ?.takeIf { it.test && it.status in setOf("COUNTDOWN","OPEN","UNRESOLVED") }
+            if(activeTest!=null) {
+                val confirm=Intent(this,MainActivity::class.java)
+                    .setAction(CONFIRM_CANCEL)
+                    .setData(Uri.parse("alertable://cancel-test/${Uri.encode(activeTest.id)}"))
+                    .putExtra(EXTRA_ALERT_ID,activeTest.id)
+                    .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                val cancel=PendingIntent.getActivity(this,107,confirm,PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+                builder.addAction(0,"Cancelar prueba",cancel)
+            }
             builder.setStyle(NotificationCompat.BigTextStyle().bigText("${snapshot.body}\n$text"))
         }
         return builder.build()

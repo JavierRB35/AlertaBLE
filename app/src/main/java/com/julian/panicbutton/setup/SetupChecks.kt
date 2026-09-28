@@ -24,6 +24,7 @@ import com.julian.panicbutton.data.SettingsStore
 import com.julian.panicbutton.companion.CompanionSupport
 import com.julian.panicbutton.service.PanicService
 import com.julian.panicbutton.sms.AlertMessage
+import com.julian.panicbutton.telecom.CallCascade
 
 // UNKNOWN is never shown as a green check. GRANTED means a current check, not a reliability guarantee.
 data class SetupCheck(val id:String,val title:String,val ok:Boolean?,val detail:String,val action:String="",val button:String="Configurar")
@@ -101,6 +102,20 @@ object SetupChecks {
         val callAccount=if(canCheckCallSim) runCatching { SimSelection.call(c) }.getOrNull() else null
         rows.add(SetupCheck("call_sim","SIM para llamadas",if(!s.callsEnabled || !canCheckCallSim) null else callAccount!=null,
             when { !s.callsEnabled->"Cascada desactivada"; !canCheckCallSim->"Concede Teléfono para consultar las SIM"; callAccount==null->"Selecciona una SIM de llamadas en esta app"; else->"SIM saliente seleccionada disponible" },"call_sim","Elegir SIM de llamadas"))
+        val callService=if(s.callsEnabled && canCheckCallSim && callAccount!=null)
+            CallCascade(c).mobileService(callAccount) else null
+        rows.add(SetupCheck("call_network","Red móvil para llamadas",when(callService) {
+            CallCascade.MobileService.AVAILABLE -> true
+            CallCascade.MobileService.UNAVAILABLE -> false
+            else -> null
+        },when {
+            !s.callsEnabled -> "Cascada desactivada"
+            !canCheckCallSim -> "Concede Teléfono para comprobar la cobertura de la SIM de llamadas"
+            callAccount==null -> "Selecciona primero una SIM de llamadas"
+            callService==CallCascade.MobileService.AVAILABLE -> "La SIM seleccionada para llamadas informa de servicio"
+            callService==CallCascade.MobileService.UNAVAILABLE -> "La SIM seleccionada para llamadas está sin servicio móvil normal"
+            else -> "No se puede confirmar ahora el estado de red de la SIM de llamadas"
+        },"network","Abrir red móvil"))
         val notifications=NotificationManagerCompat.from(c).areNotificationsEnabled()
         rows.add(SetupCheck("notifications","Notificaciones de la aplicación",notifications,if(notifications) "Permitidas" else "Bloqueadas. No verás los problemas de vigilancia","notifications",if(notifications) "Revisar" else "Permitir"))
         val nm=c.getSystemService(NotificationManager::class.java)

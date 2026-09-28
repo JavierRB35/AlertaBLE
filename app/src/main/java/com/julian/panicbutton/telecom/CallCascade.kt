@@ -43,7 +43,7 @@ class CallCascade(private val context: Context) {
         }
     }
 
-    private enum class MobileService { AVAILABLE, UNAVAILABLE, UNKNOWN }
+    enum class MobileService { AVAILABLE, UNAVAILABLE, UNKNOWN }
 
     /**
      * Best-effort check of mobile service for the selected call account.
@@ -54,7 +54,7 @@ class CallCascade(private val context: Context) {
      * Multiple ambiguous SIMs are UNKNOWN, never an aggregate "some SIM has service" result.
      */
     @SuppressLint("MissingPermission")
-    private fun mobileService(account: PhoneAccountHandle?): MobileService {
+    fun mobileService(account: PhoneAccountHandle?): MobileService {
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.READ_PHONE_STATE) != PackageManager.PERMISSION_GRANTED)
             return MobileService.UNKNOWN
         return runCatching {

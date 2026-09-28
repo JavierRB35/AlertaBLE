@@ -1,0 +1,59 @@
+name: Android CI
+
+on:
+  push:
+    branches:
+      - main
+      - 'hardening/**'
+      - 'feature/**'
+      - 'fix/**'
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test-and-build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+
+      - name: Validate project invariants
+        run: |
+          python3 validation/validate-project.py
+          python3 validation/check-hardening-v1.1.7.py
+
+      - name: Prepare Android SDK for GitHub runner
+        shell: bash
+        run: |
+          SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}"
+          test -n "$SDK_ROOT"
+          SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+          test -x "$SDKMANAGER"
+          "$SDKMANAGER" "platforms;android-34" "build-tools;34.0.0" >/dev/null
+          # AndroidIDE-Rv2 on the phone uses its validated 34.0.4 build-tools package.
+          # Google's public sdkmanager does not publish 34.0.4, so CI compiles the
+          # unchanged source with Google's 34.0.0 only as a portability/compile smoke test.
+          sed -i "s/buildToolsVersion '34.0.4'/buildToolsVersion '34.0.0'/" app/build.gradle
+          grep -F "buildToolsVersion '34.0.0'" app/build.gradle
+
+      - name: Unit tests
+        run: sh ./gradlew testDebugUnitTest --no-daemon --max-workers=1 --console=plain
+
+      - name: Assemble debug APK
+        run: sh ./gradlew assembleDebug --no-daemon --max-workers=1 --console=plain
