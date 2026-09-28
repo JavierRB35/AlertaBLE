@@ -580,8 +580,20 @@ class PanicService : Service() {
         }
 
         val sub=SimSelection.sms(this)
-        if(store.callsEnabled && has(Manifest.permission.CALL_PHONE) && runCatching { SimSelection.call(this) }.getOrNull()==null)
-            critical.add("SIM/cuenta de llamadas no disponible")
+        if(store.callsEnabled && has(Manifest.permission.CALL_PHONE)) {
+            val callAccount=runCatching { SimSelection.call(this) }.getOrNull()
+            if(callAccount==null) {
+                critical.add("SIM/cuenta de llamadas no disponible")
+            } else if(has(Manifest.permission.READ_PHONE_STATE)) {
+                when(cascade.mobileService(callAccount)) {
+                    CallCascade.MobileService.UNAVAILABLE ->
+                        critical.add("sin servicio móvil en la SIM seleccionada para llamadas")
+                    CallCascade.MobileService.UNKNOWN ->
+                        advisory.add("estado de red de la SIM de llamadas no comprobable")
+                    CallCascade.MobileService.AVAILABLE -> Unit
+                }
+            }
+        }
         if(!SubscriptionManager.isValidSubscriptionId(sub) || sub==SubscriptionManager.DEFAULT_SUBSCRIPTION_ID) {
             critical.add("SIM de SMS no seleccionada")
         } else if(has(Manifest.permission.READ_PHONE_STATE)) {
