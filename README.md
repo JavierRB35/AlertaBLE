@@ -31,6 +31,12 @@ Para cada Shelly nuevo conviene ejecutar una vez **Comprobar baliza + buzzer She
 
 
 
+## Verificación de versión del APK
+
+- `build-on-phone.sh` elimina `app/build` antes de compilar para impedir que se reutilicen artefactos antiguos.
+- Tras compilar, usa el AAPT2 de AndroidIDE para leer el APK real y exige `versionCode 118` y `versionName 1.1.8`.
+- Si el APK no contiene exactamente esos metadatos, el script termina con error y **no lo copia a Descargas**.
+
 ## Novedades v1.1.8 — límite estricto para el SMS de alta
 
 - El SMS informativo al añadir un contacto queda limitado a **3 solicitudes automáticas por contacto**.
@@ -169,14 +175,14 @@ sh build-on-phone.sh
 APK esperado:
 
 ```text
-/storage/emulated/0/Download/AlertaBLE_v1.1.5.apk
+/storage/emulated/0/Download/AlertaBLE_v1.1.8.apk
 ```
 
 El script usa deliberadamente `sh ./gradlew`, `JAVA_OPTS=-Xmx768m`, `--no-daemon`, `--max-workers=1` y el AAPT2 de AndroidIDE.
 
 ## Nota sobre firma
 
-El flujo `build-on-phone.sh` genera el APK `debug` habitual para mantener compatibilidad con las instalaciones anteriores realizadas en el teléfono. Esta es la **release funcional v1.1.5 para instalación directa**. Para publicar en Google Play será necesario crear y custodiar una clave de firma de publicación y generar el artefacto firmado correspondiente.
+El flujo `build-on-phone.sh` genera el APK `debug` habitual para mantener compatibilidad con las instalaciones anteriores realizadas en el teléfono. Esta es la **release funcional v1.1.8 para instalación directa**. Para publicar en Google Play será necesario crear y custodiar una clave de firma de publicación y generar el artefacto firmado correspondiente.
 
 ## v1.1.6 — alta de contactos y números de origen
 
