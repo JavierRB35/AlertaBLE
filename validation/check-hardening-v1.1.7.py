@@ -26,7 +26,7 @@ checks = {
         'ContactWelcomeSmsReceiver::class.java' in welcome
         and '"sent"' in welcome and '"delivered"' in welcome,
     "R3 request is persisted before modem submission":
-        'store.beginWelcomeSms(safeContact,token,parts.size)' in welcome,
+        ('store.beginWelcomeSms(safeContact,token,parts.size)' in welcome or 'store.beginWelcomeSms(safeContact,token,parts.size,attempt)' in welcome),
     "R3 pending welcome is removed only after confirmed sent":
         'if(updated.state=="SENT")' in receiver
         and 'store.removePendingWelcomeSms(phone)' in receiver,
