@@ -205,18 +205,19 @@ class PanicService : Service() {
                 val age=current.age(context)
                 val currentActive=(current.status=="COUNTDOWN" && age in 0 until AlertPolicy.WINDOW_MS) ||
                     (current.status=="OPEN" && current.tracking(context))
-                if(currentActive && current.test != testMode) {
-                    if(current.test && !testMode) {
+                if(currentActive) when(AlertModePolicy.transition(current.test,testMode)) {
+                    AlertModePolicy.Transition.CLOSE_TEST_AND_CREATE_REAL -> {
                         current.status="CANCELLED"
                         current.stopQueued("Prueba cerrada al iniciar una emergencia real")
                         journal.save(current)
                         settings.log("Prueba persistida cerrada antes de crear una ALERTA real")
-                    } else {
+                    }
+                    AlertModePolicy.Transition.REJECT_TEST -> {
                         settings.status="Existe una alerta real activa; no se inicia una prueba"
                         settings.log(settings.status)
                         return null
                     }
-                } else if(currentActive) {
+                    AlertModePolicy.Transition.REUSE -> {
                     val sinceLast=(age-current.lastTriggerAge).coerceAtLeast(0L)
                     if(sinceLast < AlertPolicy.RETRIGGER_COOLDOWN_MS) {
                         settings.log("Pulsación adicional de $source dentro de ${AlertPolicy.RETRIGGER_COOLDOWN_MS/1000} s · se mantiene la alerta actual para evitar duplicados")
@@ -242,6 +243,7 @@ class PanicService : Service() {
                     }
                     settings.log("ALERTA REITERADA por $source · se conservan avisos previos y la secuencia continúa desde el contacto pendiente")
                     journal.save(current); return current
+                    }
                 }
             }
             val contacts=settings.contacts().filter { it.enabled }.mapNotNull { c ->
