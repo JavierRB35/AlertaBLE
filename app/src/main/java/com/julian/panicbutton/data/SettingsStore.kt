@@ -166,10 +166,19 @@ class SettingsStore(private val context: Context) {
         if(current.token!=token || part !in 0 until current.parts) return null
         val sent=current.sent+part
         val complete=sent.size>=current.parts
+        val nextState=when {
+            complete -> "SENT"
+            current.state=="FAILED" -> "FAILED"
+            else -> "REQUESTED"
+        }
         val updated=current.copy(
-            state=if(complete) "SENT" else "REQUESTED",
+            state=nextState,
             sent=sent,
-            detail=if(complete) "SMS enviado; esperando confirmación de entrega" else "Envío confirmado para ${sent.size}/${current.parts} segmento(s)"
+            detail=when {
+                complete -> "SMS enviado; esperando confirmación de entrega"
+                current.state=="FAILED" -> current.detail
+                else -> "Envío confirmado para ${sent.size}/${current.parts} segmento(s)"
+            }
         )
         saveWelcomeSmsTracking(phone,updated)
         return updated
@@ -201,8 +210,12 @@ class SettingsStore(private val context: Context) {
         val current=welcomeSmsTracking(phone) ?: return null
         if(current.token!=token) return null
         val updated=current.copy(
-            state=if(current.state=="DELIVERED") "DELIVERED" else "SENT",
-            detail=detail.take(180)
+            state=when(current.state) {
+                "DELIVERED" -> "DELIVERED"
+                "FAILED" -> "FAILED"
+                else -> "SENT"
+            },
+            detail=if(current.state=="FAILED") current.detail else detail.take(180)
         )
         saveWelcomeSmsTracking(phone,updated)
         return updated
