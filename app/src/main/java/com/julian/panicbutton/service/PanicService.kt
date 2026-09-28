@@ -205,7 +205,18 @@ class PanicService : Service() {
                 val age=current.age(context)
                 val currentActive=(current.status=="COUNTDOWN" && age in 0 until AlertPolicy.WINDOW_MS) ||
                     (current.status=="OPEN" && current.tracking(context))
-                if(currentActive) {
+                if(currentActive && current.test != testMode) {
+                    if(current.test && !testMode) {
+                        current.status="CANCELLED"
+                        current.stopQueued("Prueba cerrada al iniciar una emergencia real")
+                        journal.save(current)
+                        settings.log("Prueba persistida cerrada antes de crear una ALERTA real")
+                    } else {
+                        settings.status="Existe una alerta real activa; no se inicia una prueba"
+                        settings.log(settings.status)
+                        return null
+                    }
+                } else if(currentActive) {
                     val sinceLast=(age-current.lastTriggerAge).coerceAtLeast(0L)
                     if(sinceLast < AlertPolicy.RETRIGGER_COOLDOWN_MS) {
                         settings.log("Pulsación adicional de $source dentro de ${AlertPolicy.RETRIGGER_COOLDOWN_MS/1000} s · se mantiene la alerta actual para evitar duplicados")
@@ -339,6 +350,23 @@ class PanicService : Service() {
             }
             CANCEL -> cancel()
             ARM -> if(store.smsConsent) {
+                // Test state is persisted in the alert journal, not only in the in-memory
+                // `simulating` flag. A process death must never leave a PRUEBA session that a
+                // later real activation could inherit.
+                var closedPersistedTest=false
+                AlertStore(this).update { a ->
+                    if(a.test && a.status in setOf("COUNTDOWN","OPEN","UNRESOLVED")) {
+                        a.status="CANCELLED"
+                        a.stopQueued("Prueba cerrada al activar vigilancia real")
+                        closedPersistedTest=true
+                    }
+                }
+                if(closedPersistedTest) {
+                    simulating=false
+                    AlertFeedback.stop()
+                    runCatching { getSystemService(NotificationManager::class.java)?.cancel(EMERGENCY_NOTIFICATION_ID) }
+                    store.log("Prueba pendiente cerrada antes de activar la vigilancia real")
+                }
                 SimSelection.pinDefaults(this)
                 if(!store.monitoringEnabled || store.monitoringStartedWall<=0L) {
                     store.monitoringStartedWall=System.currentTimeMillis()
@@ -984,8 +1012,17 @@ class PanicService : Service() {
             .setCategory(NotificationCompat.CATEGORY_SERVICE).setPriority(NotificationCompat.PRIORITY_LOW)
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
         if(simulating) {
-            val cancel=PendingIntent.getBroadcast(this,7,Intent(this,ControlReceiver::class.java).setAction(CANCEL),PendingIntent.FLAG_IMMUTABLE)
-            builder.addAction(0,"Cancelar prueba",cancel)
+            val activeTest=runCatching { AlertStore(this).load() }.getOrNull()
+                ?.takeIf { it.test && it.status in setOf("COUNTDOWN","OPEN","UNRESOLVED") }
+            if(activeTest!=null) {
+                val confirm=Intent(this,MainActivity::class.java)
+                    .setAction(CONFIRM_CANCEL)
+                    .setData(Uri.parse("alertable://cancel-test/${Uri.encode(activeTest.id)}"))
+                    .putExtra(EXTRA_ALERT_ID,activeTest.id)
+                    .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                val cancel=PendingIntent.getActivity(this,107,confirm,PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+                builder.addAction(0,"Cancelar prueba",cancel)
+            }
             builder.setStyle(NotificationCompat.BigTextStyle().bigText("${snapshot.body}\n$text"))
         }
         return builder.build()
