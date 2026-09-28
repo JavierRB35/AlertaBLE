@@ -66,7 +66,7 @@ assert 'ContactsContract.CommonDataKinds.Phone.CONTENT_TYPE' in activity
 assert 'store.queueWelcomeSms(contact)' in activity
 assert 'trySendPendingWelcomeSms(showFeedback = true)' in activity
 settings_activity=(root/'app/src/main/java/com/julian/panicbutton/setup/SettingsActivity.kt').read_text()
-assert 'ContactWelcomeSms.send(this, contact)' in settings_activity
+assert 'ContactWelcomeSms.send(this,contact)' in settings_activity or 'ContactWelcomeSms.send(this, contact)' in settings_activity
 assert 'override fun onResume()' in settings_activity and 'trySendPendingWelcomeSms()' in settings_activity
 
 # Manifest / boot recovery / no default-dialer regression.
@@ -93,7 +93,7 @@ assert 'android.intent.action.LOCKED_BOOT_COMPLETED' in manifest
 assert 'android.intent.action.MY_PACKAGE_REPLACED' in manifest
 ns='{http://schemas.android.com/apk/res/android}'
 application=ET.fromstring(manifest).find('application')
-required=['.service.RecoveryReceiver','.service.PanicService','.ble.BleScanReceiver','.sms.SmsStatusReceiver']
+required=['.service.RecoveryReceiver','.service.PanicService','.ble.BleScanReceiver','.sms.SmsStatusReceiver','.sms.ContactWelcomeSmsReceiver']
 for name in required:
     node = next(n for n in application if n.get(ns+'name')==name)
     assert node.get(ns+'directBootAware')=='true', name
