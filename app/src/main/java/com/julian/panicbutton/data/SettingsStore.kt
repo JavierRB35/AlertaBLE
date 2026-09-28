@@ -11,6 +11,8 @@ data class WelcomeSmsTracking(
     val token:String,
     val parts:Int,
     val requestedWall:Long,
+    val attempts:Int,
+    val nextRetryWall:Long,
     val detail:String,
     val sent:Set<Int>,
     val delivered:Set<Int>
@@ -99,8 +101,10 @@ class SettingsStore(private val context: Context) {
         if (pending.none { it.phone == oldPhone }) return
         val updated = pending.filterNot { it.phone == oldPhone || it.phone == contact.phone }.toMutableList()
         updated.add(contact.copy(enabled = true))
-        clearWelcomeSmsTracking(oldPhone)
-        clearWelcomeSmsTracking(contact.phone)
+        if(oldPhone != contact.phone) {
+            clearWelcomeSmsTracking(oldPhone)
+            clearWelcomeSmsTracking(contact.phone)
+        }
         savePendingWelcomeSms(updated)
     }
 
@@ -127,11 +131,14 @@ class SettingsStore(private val context: Context) {
             val o=JSONObject(raw)
             val sent=o.optJSONArray("sent") ?: JSONArray()
             val delivered=o.optJSONArray("delivered") ?: JSONArray()
+            val token=o.optString("token","")
             WelcomeSmsTracking(
                 o.optString("state",""),
-                o.optString("token",""),
+                token,
                 o.optInt("parts",0),
                 o.optLong("requestedWall",0L),
+                if(o.has("attempts")) o.optInt("attempts",0) else if(token.isNotBlank()) 1 else 0,
+                o.optLong("nextRetryWall",0L),
                 o.optString("detail",""),
                 (0 until sent.length()).map { sent.getInt(it) }.toSet(),
                 (0 until delivered.length()).map { delivered.getInt(it) }.toSet()
@@ -145,6 +152,8 @@ class SettingsStore(private val context: Context) {
             put("token",state.token)
             put("parts",state.parts)
             put("requestedWall",state.requestedWall)
+            put("attempts",state.attempts)
+            put("nextRetryWall",state.nextRetryWall)
             put("detail",state.detail)
             put("sent",JSONArray(state.sent.sorted()))
             put("delivered",JSONArray(state.delivered.sorted()))
@@ -154,10 +163,10 @@ class SettingsStore(private val context: Context) {
         }
     }
 
-    fun beginWelcomeSms(contact:PanicContact,token:String,parts:Int) {
+    fun beginWelcomeSms(contact:PanicContact,token:String,parts:Int,attempts:Int) {
         saveWelcomeSmsTracking(contact.phone,WelcomeSmsTracking(
-            "REQUESTED",token,parts,System.currentTimeMillis(),
-            "Solicitud registrada; esperando confirmación del módem",emptySet(),emptySet()
+            "REQUESTED",token,parts,System.currentTimeMillis(),attempts,0L,
+            "Solicitud $attempts registrada; esperando confirmación del módem",emptySet(),emptySet()
         ))
     }
 
@@ -168,7 +177,7 @@ class SettingsStore(private val context: Context) {
         val complete=sent.size>=current.parts
         val nextState=when {
             complete -> "SENT"
-            current.state=="FAILED" -> "FAILED"
+            current.state in setOf("FAILED","FAILED_FINAL") -> current.state
             else -> "REQUESTED"
         }
         val updated=current.copy(
@@ -176,7 +185,7 @@ class SettingsStore(private val context: Context) {
             sent=sent,
             detail=when {
                 complete -> "SMS enviado; esperando confirmación de entrega"
-                current.state=="FAILED" -> current.detail
+                current.state in setOf("FAILED","FAILED_FINAL") -> current.detail
                 else -> "Envío confirmado para ${sent.size}/${current.parts} segmento(s)"
             }
         )
@@ -198,12 +207,28 @@ class SettingsStore(private val context: Context) {
         return updated
     }
 
-    fun markWelcomeSmsFailed(phone:String,token:String,detail:String): WelcomeSmsTracking? {
+    fun markWelcomeSmsFailed(
+        phone:String,
+        token:String,
+        detail:String,
+        terminal:Boolean,
+        nextRetryWall:Long
+    ): WelcomeSmsTracking? {
         val current=welcomeSmsTracking(phone) ?: return null
         if(current.token!=token) return null
-        val updated=current.copy(state="FAILED",detail=detail.take(180))
+        val updated=current.copy(
+            state=if(terminal) "FAILED_FINAL" else "FAILED",
+            nextRetryWall=if(terminal) 0L else nextRetryWall,
+            detail=detail.take(220)
+        )
         saveWelcomeSmsTracking(phone,updated)
         return updated
+    }
+
+    fun resetWelcomeSmsForManualRetry(phone:String):Boolean {
+        if(!hasPendingWelcomeSms(phone)) return false
+        clearWelcomeSmsTracking(phone)
+        return true
     }
 
     fun markWelcomeSmsDeliveryUnconfirmed(phone:String,token:String,detail:String): WelcomeSmsTracking? {
@@ -212,10 +237,10 @@ class SettingsStore(private val context: Context) {
         val updated=current.copy(
             state=when(current.state) {
                 "DELIVERED" -> "DELIVERED"
-                "FAILED" -> "FAILED"
+                "FAILED","FAILED_FINAL" -> current.state
                 else -> "SENT"
             },
-            detail=if(current.state=="FAILED") current.detail else detail.take(180)
+            detail=if(current.state in setOf("FAILED","FAILED_FINAL")) current.detail else detail.take(180)
         )
         saveWelcomeSmsTracking(phone,updated)
         return updated

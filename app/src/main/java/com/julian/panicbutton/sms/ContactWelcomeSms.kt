@@ -20,7 +20,6 @@ data class WelcomeSmsSubmission(
 
 /** One-time information sent automatically when a new emergency contact is added. */
 object ContactWelcomeSms {
-    private const val CALLBACK_TIMEOUT_MS=5*60_000L
 
     fun body(context: Context, contact: PanicContact): String {
         val store = SettingsStore(context)
@@ -46,24 +45,47 @@ object ContactWelcomeSms {
 
     @SuppressLint("MissingPermission")
     fun send(context: Context, contact: PanicContact): Result<WelcomeSmsSubmission> = runCatching {
-        SmsSender.problem(context)?.let { error(it) }
         val phone=AlertMessage.normalizePhone(contact.phone) ?: error("Número de contacto inválido")
         val safeContact=contact.copy(phone=phone)
         val store=SettingsStore(context)
-        val previous=store.welcomeSmsTracking(phone)
         val now=System.currentTimeMillis()
+        var previous=store.welcomeSmsTracking(phone)
 
         if(previous?.state=="SENT" || previous?.state=="DELIVERED") {
             store.removePendingWelcomeSms(phone)
             return@runCatching WelcomeSmsSubmission(previous.parts,false,previous.state)
         }
-        if(previous?.state=="REQUESTED" && now-previous.requestedWall in 0 until CALLBACK_TIMEOUT_MS) {
-            return@runCatching WelcomeSmsSubmission(previous.parts,false,"REQUESTED")
-        }
+        // An in-flight third request is still allowed to finish. The budget is evaluated
+        // only when deciding whether another request may be emitted.
         if(previous?.state=="REQUESTED") {
-            store.markWelcomeSmsFailed(phone,previous.token,"Sin confirmación del módem tras 5 min; queda pendiente de reintento")
+            val age=now-previous.requestedWall
+            if(age in 0 until WelcomeSmsPolicy.CALLBACK_TIMEOUT_MS) {
+                return@runCatching WelcomeSmsSubmission(previous.parts,false,"REQUESTED")
+            }
+            previous=recordFailure(
+                context,phone,previous.token,
+                "Sin confirmación del módem tras ${WelcomeSmsPolicy.CALLBACK_TIMEOUT_MS/60_000L} min"
+            ) ?: previous
+            return@runCatching WelcomeSmsSubmission(previous.parts,false,previous.state)
+        }
+        if(previous?.state=="FAILED_FINAL") {
+            return@runCatching WelcomeSmsSubmission(previous.parts,false,"FAILED_FINAL")
+        }
+        if(previous!=null && WelcomeSmsPolicy.exhausted(previous.attempts)) {
+            previous=store.markWelcomeSmsFailed(
+                phone,previous.token,
+                "Máximo de ${WelcomeSmsPolicy.MAX_ATTEMPTS} intentos alcanzado; requiere reintento manual",
+                true,0L
+            ) ?: previous
+            return@runCatching WelcomeSmsSubmission(previous.parts,false,"FAILED_FINAL")
+        }
+        if(previous?.state=="FAILED" && !WelcomeSmsPolicy.retryReady(
+                previous.state,previous.attempts,now,previous.nextRetryWall
+            )) {
+            return@runCatching WelcomeSmsSubmission(previous.parts,false,"FAILED")
         }
 
+        SmsSender.problem(context)?.let { error(it) }
         val sub = SimSelection.sms(context)
         @Suppress("DEPRECATION")
         val manager = if (Build.VERSION.SDK_INT >= 31)
@@ -72,21 +94,38 @@ object ContactWelcomeSms {
         val parts = manager.divideMessage(body(context, safeContact))
         check(parts.isNotEmpty() && parts.size <= 10) { "El SMS informativo es demasiado largo" }
 
+        val attempt=(previous?.attempts ?: 0)+1
+        check(attempt<=WelcomeSmsPolicy.MAX_ATTEMPTS) { "Presupuesto de SMS informativo agotado" }
         val token=UUID.randomUUID().toString()
-        store.beginWelcomeSms(safeContact,token,parts.size)
+        store.beginWelcomeSms(safeContact,token,parts.size,attempt)
         try {
             val sent=ArrayList(parts.indices.map { statusIntent(context,safeContact,token,"sent",it) })
             val delivered=ArrayList(parts.indices.map { statusIntent(context,safeContact,token,"delivered",it) })
             if(parts.size==1) manager.sendTextMessage(phone,null,parts[0],sent[0],delivered[0])
             else manager.sendMultipartTextMessage(phone,null,parts,sent,delivered)
         } catch(e:Exception) {
-            store.markWelcomeSmsFailed(phone,token,"No se pudo solicitar el SMS (${e.javaClass.simpleName})")
+            recordFailure(context,phone,token,"No se pudo solicitar el SMS (${e.javaClass.simpleName})")
             throw e
         }
-        store.log("${safeContact.name} · SMS informativo solicitado (${parts.size} segmento/s); esperando confirmación")
+        store.log("${safeContact.name} · SMS informativo solicitado · intento $attempt/${WelcomeSmsPolicy.MAX_ATTEMPTS} (${parts.size} segmento/s)")
         WelcomeSmsSubmission(parts.size,true,"REQUESTED")
     }
 
+    fun recordFailure(context:Context,phone:String,token:String,reason:String) =
+        SettingsStore(context).let { store ->
+            val current=store.welcomeSmsTracking(phone) ?: return@let null
+            if(current.token!=token) return@let null
+            val delay=WelcomeSmsPolicy.retryDelayAfterFailure(current.attempts)
+            val terminal=delay==null || WelcomeSmsPolicy.exhausted(current.attempts)
+            val detail=if(terminal)
+                "$reason. Máximo de ${WelcomeSmsPolicy.MAX_ATTEMPTS} intentos alcanzado; requiere reintento manual"
+            else
+                "$reason. Reintento automático no antes de ${delay/60_000L} min"
+            store.markWelcomeSmsFailed(
+                phone,token,detail,terminal,
+                if(terminal) 0L else System.currentTimeMillis()+delay
+            )
+        }
     private fun statusIntent(
         context:Context,
         contact:PanicContact,

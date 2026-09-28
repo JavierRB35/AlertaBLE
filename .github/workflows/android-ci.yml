@@ -37,6 +37,7 @@ jobs:
         run: |
           python3 validation/validate-project.py
           python3 validation/check-hardening-v1.1.7.py
+          python3 validation/check-welcome-sms-v1.1.8.py
 
       - name: Prepare Android SDK for GitHub runner
         shell: bash
