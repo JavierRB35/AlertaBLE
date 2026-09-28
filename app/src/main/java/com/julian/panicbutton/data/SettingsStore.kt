@@ -175,7 +175,7 @@ class SettingsStore(private val context: Context) {
         val complete=sent.size>=current.parts
         val nextState=when {
             complete -> "SENT"
-            current.state=="FAILED" -> "FAILED"
+            current.state in setOf("FAILED","FAILED_FINAL") -> current.state
             else -> "REQUESTED"
         }
         val updated=current.copy(
@@ -183,7 +183,7 @@ class SettingsStore(private val context: Context) {
             sent=sent,
             detail=when {
                 complete -> "SMS enviado; esperando confirmación de entrega"
-                current.state=="FAILED" -> current.detail
+                current.state in setOf("FAILED","FAILED_FINAL") -> current.detail
                 else -> "Envío confirmado para ${sent.size}/${current.parts} segmento(s)"
             }
         )
