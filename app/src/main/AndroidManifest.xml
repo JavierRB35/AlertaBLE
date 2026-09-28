@@ -36,6 +36,7 @@
         <receiver android:name=".ble.BleScanReceiver" android:exported="false" android:directBootAware="true" />
         <receiver android:name=".service.ControlReceiver" android:exported="false" android:directBootAware="true" />
         <receiver android:name=".sms.SmsStatusReceiver" android:exported="false" android:directBootAware="true" />
+        <receiver android:name=".sms.ContactWelcomeSmsReceiver" android:exported="false" android:directBootAware="true" />
         <receiver android:name=".service.RecoveryReceiver" android:exported="true" android:directBootAware="true">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
