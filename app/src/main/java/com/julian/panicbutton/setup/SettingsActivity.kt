@@ -26,6 +26,7 @@ import com.julian.panicbutton.service.AlertFeedback
 import com.julian.panicbutton.service.PanicService
 import com.julian.panicbutton.sms.ContactWelcomeSms
 import com.julian.panicbutton.sms.AlertMessage
+import com.julian.panicbutton.sms.WelcomeSmsPolicy
 
 class SettingsActivity:AppCompatActivity() {
     private lateinit var store:SettingsStore
@@ -65,6 +66,8 @@ class SettingsActivity:AppCompatActivity() {
         originSummary=text("",14f); content.addView(originSummary)
         content.addView(button("Configurar nombre y números de origen") { editOriginIdentity() })
         content.addView(text("Estos datos se incluyen en el SMS automático de alta para que el contacto sepa desde qué número recibirá los avisos y las llamadas. No se intenta adivinar el número de la SIM porque Android y algunos operadores no lo facilitan de forma fiable.",13f))
+        content.addView(text("SMS de alta: máximo ${WelcomeSmsPolicy.MAX_ATTEMPTS} solicitudes automáticas por contacto. Si se agotan, queda bloqueado hasta que tú autorices un nuevo ciclo.",13f))
+        content.addView(button("Reintentar SMS de alta bloqueado") { retryBlockedWelcomeSms() })
 
         content.addView(text("Cada ronda llama a todos los contactos activos en el orden configurado. Un buzón y una persona atendiendo no se pueden distinguir con fiabilidad; por eso la ronda continúa cuando la llamada termina.",13f))
         content.addView(text("Las llamadas se abren con la aplicación Teléfono habitual de Android/Samsung. Alerta BLE no necesita ser el teléfono predeterminado, no contesta llamadas entrantes y no cuelga conversaciones automáticamente.",14f))
@@ -257,6 +260,42 @@ class SettingsActivity:AppCompatActivity() {
         }.onFailure { appSettings("No se pudieron consultar las SIM. Revisa el permiso Teléfono") }
     }
 
+    private fun retryBlockedWelcomeSms() {
+        val blocked=store.pendingWelcomeContacts().filter {
+            store.welcomeSmsTracking(it.phone)?.state=="FAILED_FINAL"
+        }
+        if(blocked.isEmpty()) {
+            Toast.makeText(this,"No hay SMS de alta bloqueados por exceso de intentos",Toast.LENGTH_LONG).show()
+            return
+        }
+        val labels=blocked.map { contact ->
+            val tracking=store.welcomeSmsTracking(contact.phone)
+            "${contact.name} · ${contact.phone} · ${tracking?.attempts ?: WelcomeSmsPolicy.MAX_ATTEMPTS} intentos"
+        }.toTypedArray()
+        AlertDialog.Builder(this)
+            .setTitle("Reintentar SMS de alta")
+            .setMessage("Selecciona el contacto. Esto reinicia manualmente el presupuesto y permite hasta ${WelcomeSmsPolicy.MAX_ATTEMPTS} nuevas solicitudes automáticas.")
+            .setItems(labels) { _,which ->
+                val contact=blocked[which]
+                AlertDialog.Builder(this)
+                    .setTitle("¿Autorizar un nuevo ciclo?")
+                    .setMessage("${contact.name} · ${contact.phone}\n\nSolo se reiniciará el SMS informativo de alta de este contacto.")
+                    .setNegativeButton("Cancelar",null)
+                    .setPositiveButton("Reintentar") { _,_ ->
+                        if(store.resetWelcomeSmsForManualRetry(contact.phone)) {
+                            ContactWelcomeSms.send(this,contact)
+                                .onSuccess {
+                                    Toast.makeText(this,"Nuevo ciclo autorizado · esperando confirmación de envío",Toast.LENGTH_LONG).show()
+                                }
+                                .onFailure { e ->
+                                    Toast.makeText(this,"No se pudo solicitar ahora: ${e.message ?: "configuración pendiente"}",Toast.LENGTH_LONG).show()
+                                }
+                        }
+                    }.show()
+            }
+            .setNegativeButton("Cerrar",null)
+            .show()
+    }
     private fun trySendPendingWelcomeSms() {
         val pending = store.pendingWelcomeContacts()
         if (pending.isEmpty()) return
