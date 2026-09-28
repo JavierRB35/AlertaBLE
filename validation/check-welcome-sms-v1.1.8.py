@@ -29,6 +29,8 @@ checks={
         and 'setPositiveButton("Reintentar")' in setup,
     "late callbacks cannot silently rearm final failure":
         'current.state in setOf("FAILED","FAILED_FINAL")' in settings,
+    "editing only a contact name preserves exhausted budget":
+        'if(oldPhone != contact.phone)' in settings,
 }
 
 failed=[name for name,ok in checks.items() if not ok]
