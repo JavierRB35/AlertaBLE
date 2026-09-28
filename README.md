@@ -1,0 +1,168 @@
+# AlertaBLE v1.1.5
+
+Primera versión estable para uso personal de **Alerta BLE** sobre el entorno AndroidIDE-Rv2 validado del proyecto.
+
+## Función principal
+
+Alerta BLE recibe pulsaciones de **botones BLE compatibles** mediante una arquitectura de drivers y ejecuta una cadena de aviso con SMS, ubicación y llamadas. En v1.1.5 el driver físicamente validado sigue siendo **Shelly BLU Button Tough 1 ZB (SBBT-102C)** mediante BTHome v2.
+
+- **Vigilancia activada**: una pulsación válida inicia una ALERTA real.
+- **Vigilancia desactivada, app abierta**: una pulsación válida inicia una PRUEBA completa real; SMS y llamadas se realizan realmente y los SMS indican claramente que se trata de una prueba.
+- Los botones desconocidos no pueden iniciar avisos.
+- Los SMS se envían a todos los contactos activos independientemente de la cascada de llamadas.
+- Las llamadas se realizan con la aplicación Teléfono habitual de Android/Samsung.
+
+## Robustez BLE
+
+La vigilancia combina:
+
+- Foreground Service `connectedDevice`;
+- escaneo BLE BTHome mediante `PendingIntent`;
+- `LOCKED_BOOT_COMPLETED`, `BOOT_COMPLETED`, `USER_UNLOCKED`, `MY_PACKAGE_REPLACED` y recuperación al volver Bluetooth;
+- almacenamiento Device Protected;
+- `START_STICKY`;
+- `CompanionDeviceManager` / `CompanionDeviceService` como refuerzo;
+- Beacon Mode configurable directamente por GATT desde el móvil, sin gateway Shelly.
+
+Para cada Shelly nuevo conviene ejecutar una vez **Comprobar baliza + buzzer Shelly**. En esta v1.0.1 ese paso se mantiene explícito para no modificar el flujo de alta que ya ha sido probado físicamente.
+
+
+
+
+
+
+## Novedades v1.1.5 — testigo de vigilancia persistente y ligado a salud real
+
+- La notificación de vigilancia vuelve a ser un **testigo persistente** mientras el servicio real está vivo y la vigilancia permanece activada.
+- Android 13+ puede permitir deslizar una notificación de Foreground Service; si el usuario la descarta, AlertaBLE la repone **solo si la instancia viva del servicio sigue monitorizando**. No se reconstruye el estado a partir de una preferencia guardada.
+- `setForegroundServiceBehavior(FOREGROUND_SERVICE_IMMEDIATE)` solicita que el testigo aparezca sin diferimiento al iniciar el servicio.
+- El testigo deja de significar simplemente “servicio iniciado”: se calcula un estado `VERIFIED / DEGRADED / COMPROMISED / VERIFYING`.
+- **Verificado** exige comprobación de salud reciente, Bluetooth disponible, al menos una ruta BLE operativa, heartbeat actual cuando el protocolo lo permite, permisos críticos, SIM y contactos válidos.
+- El estado visible incluye hora de la última verificación y se refresca como máximo por cambios reales / minuto, no cada segundo.
+- El icono de barra cambia de forma: escudo con check cuando la vigilancia está verificada; escudo con exclamación cuando está degradada/comprometida; escudo neutro mientras se verifica.
+- Una degradación no genera por sí misma ruido sonoro: la política de canales de v1.1.3 se mantiene.
+
+**Límite de plataforma:** Android conserva la capacidad del usuario de detener una app con Foreground Service desde “Apps activas/Detener”. Si el sistema detiene realmente AlertaBLE, el testigo desaparece; AlertaBLE no debe simular que sigue activa.
+
+## Novedades v1.1.4 — vigilancia silenciosa sin reaparición
+
+- La tarjeta silenciosa de vigilancia ya no se republica cada segundo.
+- En Android/OEMs que permiten descartarla, si el usuario la cierra permanece cerrada mientras no cambie su contenido visible o se reinicie el servicio.
+- La vigilancia BLE continúa activa; las emergencias y problemas críticos conservan sus canales independientes.
+
+## Notificaciones con jerarquía clara
+
+- La notificación permanente de vigilancia es **silenciosa** y usa el **escudo**, nunca el símbolo de alerta.
+- La vigilancia normal muestra solo un texto breve: `Vigilancia activa · N botón/es supervisado/s`.
+- Las **emergencias reales** tienen un canal independiente de prioridad alta, icono de alerta y acción de cancelación con confirmación.
+- Los **problemas críticos** tienen otro canal independiente y solo se notifican cuando pueden impedir o comprometer la función principal.
+- La pérdida de una sola de las dos rutas BLE, batería baja no crítica, aviso de señal degradada y batería del móvil entre 16–25 % quedan como diagnóstico interno, sin aviso sonoro.
+- Si ambas rutas BLE fallan, el botón lleva demasiado tiempo sin aparecer, la batería del botón/móvil es crítica, falta un permiso esencial, Bluetooth está apagado o la SIM/servicio móvil no están operativos, se genera un aviso crítico.
+- Al resolverse una incidencia crítica, se retira silenciosamente su notificación; no se crea un mensaje adicional de “todo correcto”.
+- Al finalizar o cancelar una emergencia, la notificación de emergencia desaparece y queda únicamente el estado normal de vigilancia.
+
+## Novedades v1.1.2 — estado crítico, Buscar botón y SMS de bienvenida
+
+- La configuración y el estado crítico se unifican en el botón del escudo rojo/verde.
+- **BUSCAR BOTÓN** aparece bajo el botón principal de alerta y permite localizar los Shelly compatibles.
+- Al añadir un contacto nuevo se encola/envía un SMS informativo con instrucciones y precaución sobre el buzón de voz.
+
+## Novedades v1.1.1 — indicador de vigilancia
+
+- El antiguo icono de casilla marcada de la tarjeta de supervisión se sustituye por un **escudo verde no interactivo**.
+- El cambio es exclusivamente visual: no modifica la vigilancia BLE, las alarmas, SMS, llamadas, ubicación ni la configuración de botones.
+
+## Novedades v1.1.0 — arquitectura BLE multiprotocolo
+
+- El motor de emergencia ya no conoce BTHome ni Shelly: recibe eventos BLE normalizados.
+- `PanicDeviceRegistry` selecciona el driver adecuado y `ShellyBthomeDriver` encapsula el protocolo Shelly actual.
+- Las pulsaciones configuradas conservan los mismos códigos internos, por lo que la actualización mantiene la configuración existente.
+- Los botones autorizados en v1.0.x se migran de forma compatible como Shelly heredados hasta recibir una nueva baliza.
+- El alta y la vigilancia son genéricas; el escaneo real sigue filtrado por MAC autorizada para máxima robustez en reposo.
+- Beacon Mode, buzzer y Find My Device solo se muestran en dispositivos cuyo driver declare soporte Shelly.
+- El watchdog por ausencia de heartbeat solo se aplica a protocolos que declaran baliza periódica.
+- Minew/MOKO quedan preparados a nivel de arquitectura, pero **no se declaran compatibles todavía** hasta implementar y validar su driver real con hardware físico.
+
+## Novedades v1.0.3 — recepción BLE redundante en reposo
+
+- Doble ruta simultánea de recepción para botones autorizados: `PendingIntent` BLE + `ScanCallback` directo mantenido por el Foreground Service.
+- Los filtros de vigilancia usan la MAC autorizada y validan BTHome en software, reduciendo dependencia del filtrado Service Data del controlador durante Doze/reposo.
+- Ambas rutas convergen en un procesador sincronizado con deduplicación, por lo que una misma publicidad no puede disparar dos alertas.
+- Watchdog de baliza: si faltan señales durante 60 s, renueva de forma escalonada ambas rutas sin dejar las dos inactivas a la vez.
+- Refresco preventivo de las dos rutas cada 10 min mientras la vigilancia permanece activa.
+- Si `CompanionDeviceManager` informa pérdida de presencia, se repara inmediatamente la escucha en vez de limitarse a registrar el evento.
+- El registro de pérdidas de presencia queda limitado para evitar el ruido repetitivo observado en reposo.
+- La pantalla de diagnóstico solo considera completa la escucha cuando están activas ambas rutas.
+- No se modifica el motor de emergencia, SMS, llamadas, GPS ni la sesión 30 min + seguimiento hasta 2 h.
+
+## Novedades v1.0.2 — sesión de emergencia en dos fases
+
+- Una emergencia es una **única sesión** identificada por un solo `alertId`; nuevas pulsaciones válidas durante la sesión son reiteraciones, no alarmas apiladas.
+- Cada activación válida abre/reabre **30 minutos de fase completa**: SMS generales/reintentos, ubicación y cascada de llamadas.
+- Después continúa **solo el seguimiento de ubicación** hasta **2 horas desde la última activación válida**.
+- Una reiteración durante el seguimiento devuelve la misma sesión a fase completa durante otros 30 minutos y desplaza el final del seguimiento a 2 horas desde esa reiteración.
+- La ubicación se actualiza solo ante desplazamiento significativo o mejora fuerte de precisión y nunca más de una vez cada 5 minutos.
+- A las 2 horas sin nuevas activaciones la sesión pasa a `AUTO_FINISHED` automáticamente, sin pedir confirmación al usuario.
+- La cancelación manual sigue requiriendo confirmación y cancela la sesión completa.
+- Los SMS de ubicación quedan marcados en el diario para que, pasada la fase completa, no puedan reactivarse reintentos de avisos generales.
+
+## Novedades v1.0.1 — diagnóstico y robustez Shelly
+
+- Supervisión rápida del SBBT-102C con Beacon Mode: señal reciente hasta 1 min, retrasada 1–3 min, vigilancia degradada desde 3 min y no detectado desde 5 min.
+- Batería con frescura: el porcentaje solo se presenta como actual si la lectura es reciente; aviso de batería baja <=20 % y crítica <=10 %.
+- Lectura BTHome del identificador de modelo (`0x17` esperado) y versión de firmware.
+- La operación GATT de mantenimiento activa/verifica Beacon Mode y configura el buzzer en volumen ALTO.
+- Nueva acción **Localizar botón (hacer sonar)** usando la característica oficial Find My Device.
+- No se modifica el motor de emergencia, la lógica de SMS, llamadas, GPS ni la selección de gestos.
+
+## Validaciones físicas alcanzadas antes de v1.0.0
+
+- compilación e instalación reales en AndroidIDE-Rv2;
+- recuperación de vigilancia tras reiniciar el teléfono, introducir PIN SIM y desbloquear, sin abrir AlertaBLE;
+- recepción de pulsación del Shelly después del reinicio;
+- Beacon Mode activado directamente desde el móvil;
+- prueba de reposo prolongado durante toda la noche: primera pulsación posterior al reposo recibida correctamente sin pulsación previa de “despertar”.
+
+## Trazabilidad
+
+La base v0.5.7_FIX1 obtuvo una auditoría independiente de **133/133**. Las versiones posteriores añadieron el nuevo contrato PRUEBA/REAL, recuperación de arranque, CompanionDeviceManager y Beacon Mode. Los documentos `AUDIT_v*.md` y `VALIDATION.md` conservan la trazabilidad. No se afirma que la batería externa de 133 pruebas haya sido ejecutada de nuevo sobre esta v1.0.0; sí se conservan y ejecutan los contratos estructurales y de políticas incluidos en `validation/`.
+
+## Límites conocidos
+
+- Android puede impedir la ejecución después de **Force Stop** hasta que el usuario vuelva a abrir la aplicación.
+- Apagado, batería agotada, Bluetooth desactivado, ausencia de SIM/cobertura o permisos retirados pueden impedir parte de la cadena de aviso.
+- `CompanionDeviceManager` refuerza la supervivencia, pero las pulsaciones solo se aceptan cuando un driver registrado las valida y normaliza.
+- BTHome cifrado se detecta pero no se descifra en esta versión.
+
+## Entorno de compilación
+
+- ARM64 / AndroidIDE-Rv2
+- JDK 17
+- SDK / target 34
+- Build Tools 34.0.4
+- Gradle 8.9
+- AGP 8.7.3
+
+Compilar desde la raíz del proyecto:
+
+```sh
+sh build-on-phone.sh
+```
+
+APK esperado:
+
+```text
+/storage/emulated/0/Download/AlertaBLE_v1.1.5.apk
+```
+
+El script usa deliberadamente `sh ./gradlew`, `JAVA_OPTS=-Xmx768m`, `--no-daemon`, `--max-workers=1` y el AAPT2 de AndroidIDE.
+
+## Nota sobre firma
+
+El flujo `build-on-phone.sh` genera el APK `debug` habitual para mantener compatibilidad con las instalaciones anteriores realizadas en el teléfono. Esta es la **release funcional v1.1.5 para instalación directa**. Para publicar en Google Play será necesario crear y custodiar una clave de firma de publicación y generar el artefacto firmado correspondiente.
+
+## v1.1.6 — alta de contactos y números de origen
+
+`Añadir contacto` permite escoger un número desde la agenda del teléfono o introducirlo manualmente. La selección desde agenda usa el selector de datos de Android y el usuario revisa el nombre/número antes de guardarlo.
+
+En Configuración puede definirse un nombre de origen opcional y los números desde los que se enviarán SMS y se realizarán llamadas. Estos datos se incluyen en el SMS informativo de alta para que el destinatario sepa de dónde llegará una alerta. Si falta alguno de los números necesarios, el SMS queda pendiente hasta completar el dato.

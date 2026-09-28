@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="panic_red">#E84E57</color>
+    <color name="panic_red_dark">#D53A43</color>
+    <color name="panic_surface">#F5F8FC</color>
+    <color name="panic_green">#2FC98A</color>
+    <color name="panic_neutral">#94A3B8</color>
+
+    <color name="app_background">#EEF3F8</color>
+    <color name="brand_blue_primary">#0F58B8</color>
+    <color name="brand_blue_soft">#DCEBFA</color>
+    <color name="brand_blue_dark">#113E7D</color>
+    <color name="brand_blue_navy">#072F73</color>
+    <color name="brand_cyan">#20D5DA</color>
+    <color name="brand_mint">#7AF0DB</color>
+    <color name="brand_action_green">#22C97D</color>
+    <color name="brand_soft_green">#DDF7EC</color>
+    <color name="status_ready">#178553</color>
+    <color name="status_warning">#A15C00</color>
+    <color name="status_problem">#C62828</color>
+    <color name="brand_soft_red">#FDE7E9</color>
+    <color name="card_white">#FFFFFF</color>
+    <color name="card_soft_blue">#E8F5FE</color>
+    <color name="card_soft_neutral">#F7FAFD</color>
+    <color name="card_stroke">#D7E2EF</color>
+    <color name="text_primary">#26415F</color>
+    <color name="text_secondary">#6B7C93</color>
+    <color name="log_bg">#16345D</color>
+</resources>

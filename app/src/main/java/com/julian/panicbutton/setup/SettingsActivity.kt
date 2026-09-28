@@ -1,0 +1,300 @@
+package com.julian.panicbutton.setup
+
+import android.Manifest
+import android.app.NotificationManager
+import android.bluetooth.BluetoothAdapter
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.Color
+import android.net.Uri
+import android.os.*
+import android.provider.Settings
+import android.telecom.TelecomManager
+import android.widget.*
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AlertDialog
+import androidx.appcompat.app.AppCompatActivity
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import com.google.android.material.button.MaterialButton
+import com.google.android.material.switchmaterial.SwitchMaterial
+import com.julian.panicbutton.BuildConfig
+import com.julian.panicbutton.MainActivity
+import com.julian.panicbutton.ble.PanicGesture
+import com.julian.panicbutton.data.SettingsStore
+import com.julian.panicbutton.service.AlertFeedback
+import com.julian.panicbutton.service.PanicService
+import com.julian.panicbutton.sms.ContactWelcomeSms
+import com.julian.panicbutton.sms.AlertMessage
+
+class SettingsActivity:AppCompatActivity() {
+    private lateinit var store:SettingsStore
+    private lateinit var list:LinearLayout
+    private lateinit var summary:TextView
+    private lateinit var triggerSummary:TextView
+    private lateinit var roundsSummary:TextView
+    private lateinit var originSummary:TextView
+    private val request=registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { render(); trySendPendingWelcomeSms() }
+    private val external=registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { render(); trySendPendingWelcomeSms() }
+
+    override fun onCreate(savedInstanceState:Bundle?) {
+        super.onCreate(savedInstanceState); store=SettingsStore(this)
+        val content=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(dp(18),dp(12),dp(18),dp(24)) }
+        val scroll=ScrollView(this).apply { addView(content) }; setContentView(scroll)
+        ViewCompat.setOnApplyWindowInsetsListener(scroll) { v,i-> val s=i.getInsets(WindowInsetsCompat.Type.systemBars()); v.setPadding(s.left,s.top,s.right,s.bottom); i }
+        content.addView(text("Configuración y comprobaciones",24f,true))
+        content.addView(text("Alerta BLE ${BuildConfig.VERSION_NAME}",13f))
+        content.addView(text("Pulsa cada ajuste para corregirlo. El estado verde confirma el ajuste, no la recepción de una emergencia.",15f))
+        summary=text("",18f,true); content.addView(summary)
+        content.addView(button("Volver al inicio") { finish() })
+        content.addView(button("Comprobar de nuevo") { render() })
+
+        content.addView(text("Pulsaciones que activan la alerta",18f,true))
+        triggerSummary=text("",14f); content.addView(triggerSummary)
+        content.addView(button("Configurar pulsaciones") { chooseTriggerEvents() })
+        content.addView(text("La misma combinación se aplica a todos los botones autorizados. Por defecto: 1 pulsación larga.",13f))
+
+        content.addView(SwitchMaterial(this).apply {
+            text="Llamadas automáticas a los contactos"; isChecked=store.callsEnabled; isEnabled=!store.monitoringEnabled
+            setOnCheckedChangeListener { _,v-> store.callsEnabled=v; store.smsConsent=false; render() }
+        })
+        roundsSummary=text("",14f); content.addView(roundsSummary)
+        content.addView(button("Configurar número de rondas") { chooseCallRounds() })
+
+        content.addView(text("Identidad de origen para los contactos",18f,true))
+        originSummary=text("",14f); content.addView(originSummary)
+        content.addView(button("Configurar nombre y números de origen") { editOriginIdentity() })
+        content.addView(text("Estos datos se incluyen en el SMS automático de alta para que el contacto sepa desde qué número recibirá los avisos y las llamadas. No se intenta adivinar el número de la SIM porque Android y algunos operadores no lo facilitan de forma fiable.",13f))
+
+        content.addView(text("Cada ronda llama a todos los contactos activos en el orden configurado. Un buzón y una persona atendiendo no se pueden distinguir con fiabilidad; por eso la ronda continúa cuando la llamada termina.",13f))
+        content.addView(text("Las llamadas se abren con la aplicación Teléfono habitual de Android/Samsung. Alerta BLE no necesita ser el teléfono predeterminado, no contesta llamadas entrantes y no cuelga conversaciones automáticamente.",14f))
+
+        content.addView(SwitchMaterial(this).apply {
+            text="Confirmación hablada al recibir la alerta"; isChecked=store.voiceEnabled; isEnabled=!store.monitoringEnabled
+            setOnCheckedChangeListener { _,v-> store.voiceEnabled=v; render() }
+        })
+        content.addView(button("Probar voz y vibración, sin enviar avisos") { AlertFeedback.play(this,true,preview=true) })
+        content.addView(button("Texto personal del SMS") { editEmergencyText() })
+        content.addView(text("Los SMS se intentan enviar a todos los contactos activos, independientemente de las llamadas. No se procesan respuestas OK ni LLAMAME.",13f))
+
+        list=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL }; content.addView(list)
+        content.addView(button("Ver todos los permisos declarados") { declaredPermissions() })
+        ensureChannels()
+    }
+
+    override fun onResume() { super.onResume(); if(::list.isInitialized) { render(); trySendPendingWelcomeSms() } }
+    override fun onStop() { AlertFeedback.stopPreview(); super.onStop() }
+
+    private fun chooseTriggerEvents() {
+        if(store.monitoringEnabled) { Toast.makeText(this,"Desactiva la vigilancia antes de cambiar las pulsaciones",Toast.LENGTH_LONG).show(); return }
+        val codes=PanicGesture.SUPPORTED_EVENT_CODES.toList().sortedWith(compareBy { if(it==PanicGesture.EVENT_HOLD) 99 else it })
+        val labels=codes.map { PanicGesture.eventName(it) }.toTypedArray()
+        val selected=store.triggerEvents.toMutableSet()
+        val checked=BooleanArray(codes.size) { codes[it] in selected }
+        AlertDialog.Builder(this).setTitle("Pulsaciones que generan alarma")
+            .setMultiChoiceItems(labels,checked) { _,which,on-> if(on) selected.add(codes[which]) else selected.remove(codes[which]) }
+            .setNegativeButton("Cancelar",null)
+            .setPositiveButton("Guardar",null)
+            .create().also { dialog->
+                dialog.setOnShowListener {
+                    dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                        if(selected.isEmpty()) { Toast.makeText(this,"Selecciona al menos una pulsación",Toast.LENGTH_LONG).show(); return@setOnClickListener }
+                        store.triggerEvents=selected; store.smsConsent=false; render(); dialog.dismiss()
+                    }
+                }
+            }.show()
+    }
+
+    private fun chooseCallRounds() {
+        if(store.monitoringEnabled) { Toast.makeText(this,"Desactiva la vigilancia antes de cambiar las rondas",Toast.LENGTH_LONG).show(); return }
+        val options=(1..5).map { "$it ronda${if(it==1) "" else "s"}" }.toTypedArray()
+        AlertDialog.Builder(this).setTitle("Número de rondas de llamadas")
+            .setSingleChoiceItems(options,store.callRounds-1) { dialog,which->
+                store.callRounds=which+1; store.smsConsent=false; render(); dialog.dismiss()
+            }.setNegativeButton("Cancelar",null).show()
+    }
+
+    private fun editOriginIdentity() {
+        if(store.monitoringEnabled) {
+            Toast.makeText(this,"Desactiva la vigilancia antes de cambiar la identidad de origen",Toast.LENGTH_LONG).show()
+            return
+        }
+        val box=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(dp(24),dp(4),dp(24),0) }
+        val owner=EditText(this).apply { hint="Nombre del origen (opcional)"; setSingleLine(); setText(store.alertOriginName) }
+        val sms=EditText(this).apply { hint="Número desde el que se enviarán SMS"; inputType=android.text.InputType.TYPE_CLASS_PHONE; setSingleLine(); setText(store.smsOriginPhone) }
+        val call=EditText(this).apply { hint="Número desde el que se harán llamadas"; inputType=android.text.InputType.TYPE_CLASS_PHONE; setSingleLine(); setText(store.callOriginPhone) }
+        box.addView(owner); box.addView(sms); box.addView(call)
+        val dialog=AlertDialog.Builder(this).setTitle("Origen de avisos de AlertaBLE")
+            .setMessage("Confirma los números asociados a las SIM que has seleccionado. Si SMS y llamadas salen del mismo número, repítelo en ambos campos.")
+            .setView(box).setNegativeButton("Cancelar",null).setPositiveButton("Guardar",null).create()
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val smsPhone=AlertMessage.normalizePhone(sms.text.toString())
+                if(smsPhone==null) { sms.error="Número de SMS no válido"; return@setOnClickListener }
+                val callPhone=if(store.callsEnabled) AlertMessage.normalizePhone(call.text.toString()) else call.text.toString().trim().takeIf { it.isNotEmpty() }?.let { AlertMessage.normalizePhone(it) }
+                if(store.callsEnabled && callPhone==null) { call.error="Número de llamadas no válido"; return@setOnClickListener }
+                if(!store.callsEnabled && call.text.isNotBlank() && callPhone==null) { call.error="Número de llamadas no válido"; return@setOnClickListener }
+                store.alertOriginName=owner.text.toString()
+                store.smsOriginPhone=smsPhone
+                store.callOriginPhone=callPhone ?: ""
+                render(); trySendPendingWelcomeSms(); dialog.dismiss()
+            }
+        }
+        dialog.show()
+    }
+
+    private fun editEmergencyText() {
+        if(store.monitoringEnabled) { Toast.makeText(this,"Desactiva la vigilancia antes de editar el texto",Toast.LENGTH_LONG).show(); return }
+        val input=EditText(this).apply {
+            hint="Información breve para tus contactos"; setText(store.emergencyText)
+            filters=arrayOf(android.text.InputFilter.LengthFilter(160)); minLines=2
+        }
+        AlertDialog.Builder(this).setTitle("Texto que acompañará al primer SMS")
+            .setMessage("Opcional, hasta 160 caracteres. Se envía tal como lo guardes, sin retrasar la alerta.")
+            .setView(input).setNegativeButton("Cancelar",null)
+            .setPositiveButton("Guardar") { _,_-> store.emergencyText=input.text.toString(); render() }.show()
+    }
+
+    private fun ensureChannels() {
+        PanicService.ensureChannels(this)
+        getSystemService(NotificationManager::class.java)?.deleteNotificationChannel("telephone_v3")
+    }
+
+    private fun render() {
+        if(!::list.isInitialized) return
+        triggerSummary.text="Activas: "+store.triggerEvents.sorted().joinToString(" · ") { PanicGesture.eventName(it) }
+        roundsSummary.text="Rondas configuradas: ${store.callRounds}${if(!store.callsEnabled) " · llamadas desactivadas" else ""}"
+        val smsOrigin=AlertMessage.normalizePhone(store.smsOriginPhone)
+        val callOrigin=AlertMessage.normalizePhone(store.callOriginPhone)
+        originSummary.text=buildString {
+            append(store.alertOriginName.takeIf { it.isNotBlank() }?.let { "Origen: $it · " } ?: "")
+            append("SMS: ${smsOrigin ?: "pendiente"}")
+            if(store.callsEnabled) append(" · llamadas: ${callOrigin ?: "pendiente"}")
+            else append(" · llamadas desactivadas")
+        }
+        list.removeAllViews()
+        val rows=SetupChecks.checks(this)
+        summary.text="${rows.count { it.ok==true }} correctos · ${rows.count { it.ok==false }} pendientes · ${rows.count { it.ok==null }} informativos o por comprobar"
+        for(row in rows) {
+            val box=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(dp(12),dp(10),dp(12),dp(10))
+                setBackgroundColor(when(row.ok) { true->Color.rgb(231,245,237); false->Color.rgb(255,239,224); else->Color.rgb(238,242,247) }) }
+            val state=when(row.ok) { true->"✓ Correcto"; false->"! Pendiente"; else->"i Por comprobar / informativo" }
+            box.addView(text("${row.title}\n$state",17f,true)); box.addView(text(row.detail,15f))
+            if(row.action.isNotEmpty()) box.addView(button(row.button) { act(row.action) })
+            list.addView(box,LinearLayout.LayoutParams(-1,-2).apply { topMargin=dp(10) })
+        }
+    }
+
+    private fun permissions(vararg permissions:String) {
+        if(permissions.all { SetupChecks.has(this,it) } || permissions.any { store.asked(it) && !SetupChecks.has(this,it) && !shouldShowRequestPermissionRationale(it) }) {
+            appSettings("En Permisos puedes conceder o revisar este acceso. Android puede requerir ese paso adicional en la ficha de Alerta BLE.")
+        } else {
+            permissions.forEach { store.markAsked(it) }
+            request.launch(permissions.toList().toTypedArray())
+        }
+    }
+
+    private fun act(action:String) {
+        when(action) {
+            "bluetooth","connect" -> if(Build.VERSION.SDK_INT>=31) permissions(Manifest.permission.BLUETOOTH_SCAN,Manifest.permission.BLUETOOTH_CONNECT)
+            "bluetooth_on" -> if(Build.VERSION.SDK_INT>=31 && !SetupChecks.has(this,Manifest.permission.BLUETOOTH_CONNECT)) act("bluetooth") else
+                launch(Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE),Intent(Settings.ACTION_BLUETOOTH_SETTINGS))
+            "fine" -> permissions(Manifest.permission.ACCESS_COARSE_LOCATION,Manifest.permission.ACCESS_FINE_LOCATION)
+            "background" -> {
+                if(!SetupChecks.has(this,Manifest.permission.ACCESS_FINE_LOCATION)) { act("fine"); return }
+                AlertDialog.Builder(this).setTitle("Ubicación durante una alerta con la app cerrada")
+                    .setMessage("Permite recuperar las coordenadas si Android reinicia el servicio. Solo se busca ubicación durante una alerta o una prueba. Selecciona Permitir siempre y conserva Ubicación precisa.")
+                    .setNegativeButton("Ahora no",null).setPositiveButton("Configurar") { _,_->
+                        if(Build.VERSION.SDK_INT>=29) permissions(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
+                    }.show()
+            }
+            "gps" -> launch(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS))
+            "sms" -> permissions(Manifest.permission.SEND_SMS)
+            "phone_state" -> permissions(Manifest.permission.READ_PHONE_STATE)
+            "call" -> permissions(Manifest.permission.CALL_PHONE)
+            "notifications" -> if(Build.VERSION.SDK_INT>=33 && !SetupChecks.has(this,Manifest.permission.POST_NOTIFICATIONS)) permissions(Manifest.permission.POST_NOTIFICATIONS)
+                else launch(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE,packageName))
+            "battery" -> {
+                val pm=getSystemService(PowerManager::class.java)
+                if(pm?.isIgnoringBatteryOptimizations(packageName)==true) launch(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+                else launch(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,Uri.parse("package:$packageName")),Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+            }
+            "sms_sim" -> chooseSim(false)
+            "call_sim" -> chooseSim(true)
+            "sound" -> launch(Intent(Settings.ACTION_SOUND_SETTINGS))
+            "voice" -> AlertFeedback.play(this,true,preview=true)
+            "network" -> launch(Intent(Settings.ACTION_NETWORK_OPERATOR_SETTINGS),Intent(Settings.ACTION_WIRELESS_SETTINGS))
+            "app" -> appSettings("Revisa Batería y permite actividad en segundo plano. Algunos fabricantes también tienen una lista de aplicaciones en suspensión.")
+            "contacts","devices","main" -> { startActivity(Intent(this,MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP).putExtra("section",action)); finish() }
+            else -> if(action.startsWith("channel_")) launch(Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+                .putExtra(Settings.EXTRA_APP_PACKAGE,packageName).putExtra(Settings.EXTRA_CHANNEL_ID,action.removePrefix("channel_")))
+        }
+    }
+
+    @android.annotation.SuppressLint("MissingPermission")
+    private fun chooseSim(calls:Boolean) {
+        if(store.monitoringEnabled) { Toast.makeText(this,"Desactiva la vigilancia antes de cambiar de SIM",Toast.LENGTH_LONG).show(); return }
+        if(!SetupChecks.has(this,Manifest.permission.READ_PHONE_STATE)) { act("phone_state"); return }
+        runCatching {
+            val names:List<String>
+            val select:(Int)->Unit
+            if(calls) {
+                val tm=getSystemService(TelecomManager::class.java) ?: error("Telefonía no disponible")
+                val accounts=tm.callCapablePhoneAccounts
+                names=accounts.map { tm.getPhoneAccount(it)?.label?.toString() ?: "SIM de llamadas" }
+                select={ i-> val key=SimSelection.key(accounts[i]); if(store.callSim!=key) store.callOriginPhone=""; store.callSim=key }
+            } else {
+                val sims=getSystemService(android.telephony.SubscriptionManager::class.java)?.activeSubscriptionInfoList ?: emptyList()
+                names=sims.map { "${it.displayName} · ranura ${it.simSlotIndex+1}" }
+                select={ i-> val id=sims[i].subscriptionId; if(store.smsSim!=id) store.smsOriginPhone=""; store.smsSim=id }
+            }
+            if(names.isEmpty()) {
+                Toast.makeText(this,"No hay SIM disponible. Se abre su configuración",Toast.LENGTH_LONG).show()
+                if(Build.VERSION.SDK_INT>=31) launch(Intent(Settings.ACTION_MANAGE_ALL_SIM_PROFILES_SETTINGS),Intent(Settings.ACTION_WIRELESS_SETTINGS))
+                else launch(Intent(Settings.ACTION_WIRELESS_SETTINGS))
+            } else AlertDialog.Builder(this).setTitle(if(calls) "SIM para llamadas de Alerta BLE" else "SIM para SMS de Alerta BLE")
+                .setItems(names.toTypedArray()) { _,i-> select(i); store.smsConsent=false; render(); trySendPendingWelcomeSms() }.setNegativeButton("Cancelar",null).show()
+        }.onFailure { appSettings("No se pudieron consultar las SIM. Revisa el permiso Teléfono") }
+    }
+
+    private fun trySendPendingWelcomeSms() {
+        val pending = store.pendingWelcomeContacts()
+        if (pending.isEmpty()) return
+        var sent = 0
+        for (contact in pending) {
+            val result = ContactWelcomeSms.send(this, contact)
+            if (result.isFailure) break
+            store.removePendingWelcomeSms(contact.phone)
+            sent++
+        }
+        if (sent > 0) Toast.makeText(this, "SMS informativo enviado a $sent contacto${if (sent == 1) "" else "s"}", Toast.LENGTH_LONG).show()
+    }
+
+    private fun appSettings(message:String) { Toast.makeText(this,message,Toast.LENGTH_LONG).show(); launch(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:$packageName"))) }
+    private fun launch(primary:Intent,fallback:Intent?=null) {
+        val choices=listOfNotNull(primary,fallback,Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:$packageName")))
+        for((index,intent) in choices.withIndex()) {
+            try { external.launch(intent); if(index>0) Toast.makeText(this,"Este móvil no ofrece el acceso directo. Se abre el ajuste disponible más cercano",Toast.LENGTH_LONG).show(); return }
+            catch(_:Exception) { }
+        }
+        Toast.makeText(this,"No se pudo abrir la configuración de Android",Toast.LENGTH_LONG).show()
+    }
+
+    private fun declaredPermissions() {
+        @Suppress("DEPRECATION") val info=packageManager.getPackageInfo(packageName,PackageManager.GET_PERMISSIONS)
+        val permissions=info.requestedPermissions ?: emptyArray()
+        val flags=info.requestedPermissionsFlags ?: IntArray(permissions.size)
+        val detail=permissions.indices.joinToString("\n\n") { i->
+            val p=permissions[i]
+            val granted=flags[i] and android.content.pm.PackageInfo.REQUESTED_PERMISSION_GRANTED != 0
+            "${if(granted) "✓" else "–"} ${p.removePrefix("android.permission.")}\n${if(granted) "Concedido por Android" else "No concedido en esta versión/configuración"}"
+        }
+        AlertDialog.Builder(this).setTitle("Permisos declarados en esta instalación")
+            .setMessage("Los permisos especiales, como batería, se comprueban en sus tarjetas. Los permisos automáticos no requieren que hagas nada.\n\n$detail")
+            .setPositiveButton("Cerrar",null).show()
+    }
+
+    private fun dp(n:Int)=(n*resources.displayMetrics.density).toInt()
+    private fun text(value:String,size:Float,bold:Boolean=false)=TextView(this).apply { text=value; textSize=size; setTextColor(Color.rgb(26,36,48)); setPadding(0,dp(4),0,dp(4)); if(bold) setTypeface(typeface,android.graphics.Typeface.BOLD) }
+    private fun button(label:String,action:()->Unit)=MaterialButton(this).apply { text=label; isAllCaps=false; minHeight=dp(48); setOnClickListener { action() } }
+}

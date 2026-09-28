@@ -1,0 +1,40 @@
+package com.julian.panicbutton.sms
+
+import com.julian.panicbutton.location.GeoFix
+import org.junit.Assert.*
+import org.junit.Test
+import java.util.Locale
+
+class AlertMessageTest {
+    private val fix = GeoFix(39.469907, -0.376288, 7.2f, 1_800_000_000_000, 1000, "gps")
+
+    @Test fun mapsLinkUsesDecimalDotsEvenInSpanishLocale() {
+        val old = Locale.getDefault()
+        try {
+            Locale.setDefault(Locale.forLanguageTag("es-ES"))
+            val text = AlertMessage.compose(fix, 2000, fix.measuredAtMs, false, true,"Botón Papá")
+            assertTrue(text.contains("?q=39.469907,-0.376288")); assertTrue(text.contains("Radio estimado 8 m (68%, no garantia)")); assertTrue(text.contains("PRUEBA")); assertTrue(text.contains("Botón Papá"))
+        } finally { Locale.setDefault(old) }
+    }
+    @Test fun staleFixIsNotPutInMessage() {
+        val text = AlertMessage.compose(fix, 50_000, fix.measuredAtMs, false, false,"Mamá")
+        assertFalse(text.contains("maps.google")); assertTrue(text.contains("Sin ubicacion reciente"))
+    }
+    @Test fun explicitUpdateAndLiveLabel() {
+        val text = AlertMessage.compose(fix, 2000, fix.measuredAtMs, true, false,"Papá")
+        assertTrue(text.startsWith("ALERTA. Necesito ayuda.")); assertTrue(text.contains("actualizada")); assertTrue(text.contains("UTC")); assertFalse(text.contains("PRUEBA"))
+    }
+    @Test fun missingFixNeverBecomesZeroZeroLink() {
+        assertFalse(AlertMessage.compose(null, 2000, fix.measuredAtMs, false, true,"Prueba").contains("?q="))
+    }
+    @Test fun numbersAreValidatedWithoutTryingToClassifyMobileOrFixed() {
+        for (bad in listOf("112", "911", "*123#", "600000001", "+34600000002", "tel:1234567", "000000000", "1234567;890")) assertNull(AlertMessage.normalizePhone(bad))
+        assertEquals("+34612345678", AlertMessage.normalizePhone("+34 612 345 678"))
+        assertEquals("+34961234567", AlertMessage.normalizePhone("+34 961 234 567"))
+    }
+    @Test fun firstAlertHasNoReplyCodeAndNamesTheSource() {
+        val body=AlertMessage.initial("Botón Mamá",true)
+        assertTrue(body.contains("Botón Mamá")); assertTrue(body.contains("Llama a este telefono"))
+        assertFalse(body.contains("LLAMAME")); assertFalse(body.contains("OK ")); assertFalse(body.contains("Ref "))
+    }
+}
