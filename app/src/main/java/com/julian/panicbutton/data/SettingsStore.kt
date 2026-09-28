@@ -197,6 +197,17 @@ class SettingsStore(private val context: Context) {
         return updated
     }
 
+    fun markWelcomeSmsDeliveryUnconfirmed(phone:String,token:String,detail:String): WelcomeSmsTracking? {
+        val current=welcomeSmsTracking(phone) ?: return null
+        if(current.token!=token) return null
+        val updated=current.copy(
+            state=if(current.state=="DELIVERED") "DELIVERED" else "SENT",
+            detail=detail.take(180)
+        )
+        saveWelcomeSmsTracking(phone,updated)
+        return updated
+    }
+
     fun clearWelcomeSmsTracking(phone:String) {
         prefs.edit().remove(welcomeTrackingKey(phone)).commit()
     }
