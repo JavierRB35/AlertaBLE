@@ -37,4 +37,19 @@ class AlertMessageTest {
         assertTrue(body.contains("Botón Mamá")); assertTrue(body.contains("Llama a este telefono"))
         assertFalse(body.contains("LLAMAME")); assertFalse(body.contains("OK ")); assertFalse(body.contains("Ref "))
     }
+    @Test fun firstAlertAsksToInsistWhenBusy() {
+        assertTrue(AlertMessage.initial("Botón",false).contains("si comunica, insiste"))
+    }
+    @Test fun okHintOnlyWhenRepliesCanBeRead() {
+        assertTrue(AlertMessage.initial("Botón",false,ackHint=true).contains("responde OK"))
+        assertFalse(AlertMessage.initial("Botón",false,ackHint=false).contains("OK"))
+        assertTrue(AlertMessage.initial("Botón",false,retriggered=true,ackHint=true).startsWith("ALERTA REITERADA"))
+    }
+    @Test fun cancellationAndAcknowledgementNotices() {
+        assertTrue(AlertMessage.cancelled(false,"21:05").contains("CANCELADO"))
+        assertTrue(AlertMessage.cancelled(true,"21:05").startsWith("PRUEBA"))
+        val ack=AlertMessage.acknowledged("Ana\nLópez",false)
+        assertTrue(ack.contains("Ana López ha respondido OK")); assertFalse(ack.contains("\n"))
+        assertTrue(AlertMessage.acknowledged("",true).startsWith("PRUEBA"))
+    }
 }

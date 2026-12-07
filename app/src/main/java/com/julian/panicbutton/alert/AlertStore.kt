@@ -51,8 +51,17 @@ class AlertRecord(
     var followUpStarted: Boolean = false,
     var plannedCallRounds: Int = callRounds,
     var latestSource: String = source,
-    var triggerHistory: MutableList<String> = mutableListOf()
+    var triggerHistory: MutableList<String> = mutableListOf(),
+    /** v1.2.0: the first SMS invited contacts to reply OK (only when replies can be read). */
+    val ackHint: Boolean = false,
+    /** v1.2.0: contact that replied OK. Non-empty stops new cascade calls; SMS/location continue. */
+    var acknowledgedBy: String = "",
+    var acknowledgedPhone: String = "",
+    var acknowledgedAge: Long = -1L
 ) {
+    val acknowledged: Boolean get() = acknowledgedBy.isNotEmpty()
+
+    fun clearAcknowledgement() { acknowledgedBy = ""; acknowledgedPhone = ""; acknowledgedAge = -1L }
     fun age(context: Context): Long = AlertPolicy.age(
         createdWall, createdElapsed, boot,
         System.currentTimeMillis(), SystemClock.elapsedRealtime(), bootCount(context)
@@ -79,10 +88,16 @@ class AlertRecord(
         contacts.forEach { sms.add(SmsJob(UUID.randomUUID().toString(), it.name, it.phone, body, trackingOnly=trackingOnly)) }
     }
 
+    /** Queue [body] for every alert contact except [excludedPhone]; follow-up messages may be sent during the 2 h phase. */
+    fun enqueueExcept(body: String, excludedPhone: String) {
+        contacts.filterNot { AcknowledgementPolicy.samePhone(it.phone, excludedPhone) }
+            .forEach { sms.add(SmsJob(UUID.randomUUID().toString(), it.name, it.phone, body, trackingOnly = true)) }
+    }
+
     fun prepareInitial() {
         if (initialQueued || status !in setOf("OPEN", "COUNTDOWN")) return
         status = "OPEN"
-        enqueue(AlertMessage.initial(source, test, emergencyText, retriggered))
+        enqueue(AlertMessage.initial(source, test, emergencyText, retriggered, ackHint))
         initialQueued = true
     }
 
@@ -139,6 +154,8 @@ class AlertStore(context: Context) {
         put("followUpStarted", a.followUpStarted); put("plannedCallRounds", a.plannedCallRounds)
         put("latestSource", a.latestSource)
         put("triggerHistory", JSONArray(a.triggerHistory.toList()))
+        put("ackHint", a.ackHint); put("acknowledgedBy", a.acknowledgedBy)
+        put("acknowledgedPhone", a.acknowledgedPhone); put("acknowledgedAge", a.acknowledgedAge)
         put("contacts", JSONArray().apply { a.contacts.forEach { put(JSONObject().put("name", it.name).put("phone", it.phone)) } })
         put("sms", JSONArray().apply { a.sms.forEach { j -> put(JSONObject().apply {
             put("id", j.id); put("name", j.name); put("phone", j.phone); put("body", j.body)
@@ -168,8 +185,13 @@ class AlertStore(context: Context) {
             callAccount = o.optString("callAccount"),
             voiceEnabled = o.optBoolean("voiceEnabled", true),
             emergencyText = o.optString("emergencyText"),
-            retriggered = o.optBoolean("retriggered", false)
+            retriggered = o.optBoolean("retriggered", false),
+            // Journals written by v1.1.x have none of these keys: no OK hint, not acknowledged.
+            ackHint = o.optBoolean("ackHint", false)
         )
+        a.acknowledgedBy = o.optString("acknowledgedBy", "")
+        a.acknowledgedPhone = o.optString("acknowledgedPhone", "")
+        a.acknowledgedAge = o.optLong("acknowledgedAge", -1L)
         a.status = o.optString("status", "OPEN")
         if (a.status == "ACKNOWLEDGED") a.status = "CANCELLED" // Migration from the old SMS-acknowledgement model.
         a.locationMessages = o.optInt("locationMessages"); a.locationDone = o.optBoolean("locationDone")

@@ -96,6 +96,13 @@ object SetupChecks {
         rows.add(SetupCheck("network","Red móvil",when { airplane->false; service==null->null; else->service==android.telephony.ServiceState.STATE_IN_SERVICE },
             when { airplane->"Modo avión activado"; service==null->"Cobertura no comprobable todavía. Haz una prueba real"; service==android.telephony.ServiceState.STATE_IN_SERVICE->"La SIM informa de servicio. No garantiza la entrega de SMS"; else->"Sin servicio móvil normal" },"network","Abrir red móvil"))
         permission("call","Realizar llamadas",Manifest.permission.CALL_PHONE,s.callsEnabled)
+        // v1.2.0 enhancements: shown as pending when enabled but not granted; never part of criticalStatus().
+        permission("answer_calls","Contestar llamadas durante una alerta",Manifest.permission.ANSWER_PHONE_CALLS,s.autoAnswerEnabled)
+        permission("receive_sms","Leer respuestas OK de los contactos",Manifest.permission.RECEIVE_SMS,s.smsAckEnabled)
+        val guardian=com.julian.panicbutton.guardian.GuardianNotifier.configuredPhone(s)
+        rows.add(SetupCheck("guardian","Contacto responsable",if(guardian!=null) true else null,
+            if(guardian!=null) "Recibirá un SMS si la vigilancia queda comprometida o se desactiva"
+            else "Sin configurar. Los problemas de vigilancia solo se avisan en este teléfono","guardian",if(guardian!=null) "Cambiar" else "Elegir"))
         rows.add(SetupCheck("system_phone","Aplicación Teléfono habitual",null,
             if(!s.callsEnabled) "Llamadas desactivadas" else "Android/Samsung gestiona la pantalla, respuesta y finalización. Alerta BLE realizará ${s.callRounds} ronda${if(s.callRounds==1) "" else "s"} y no necesita ser la aplicación Teléfono predeterminada"))
         val canCheckCallSim=has(c,Manifest.permission.READ_PHONE_STATE)

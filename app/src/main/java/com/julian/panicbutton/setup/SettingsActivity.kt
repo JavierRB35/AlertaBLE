@@ -35,6 +35,7 @@ class SettingsActivity:AppCompatActivity() {
     private lateinit var triggerSummary:TextView
     private lateinit var roundsSummary:TextView
     private lateinit var originSummary:TextView
+    private lateinit var guardianSummary:TextView
     private val request=registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { render(); trySendPendingWelcomeSms() }
     private val external=registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { render(); trySendPendingWelcomeSms() }
 
@@ -69,8 +70,29 @@ class SettingsActivity:AppCompatActivity() {
         content.addView(text("SMS de alta: máximo ${WelcomeSmsPolicy.MAX_ATTEMPTS} solicitudes automáticas por contacto. Si se agotan, queda bloqueado hasta que tú autorices un nuevo ciclo.",13f))
         content.addView(button("Reintentar SMS de alta bloqueado") { retryBlockedWelcomeSms() })
 
-        content.addView(text("Cada ronda llama a todos los contactos activos en el orden configurado. Un buzón y una persona atendiendo no se pueden distinguir con fiabilidad; por eso la ronda continúa cuando la llamada termina.",13f))
-        content.addView(text("Las llamadas se abren con la aplicación Teléfono habitual de Android/Samsung. Alerta BLE no necesita ser el teléfono predeterminado, no contesta llamadas entrantes y no cuelga conversaciones automáticamente.",14f))
+        content.addView(text("Cada ronda llama a todos los contactos activos en el orden configurado. Un buzón y una persona atendiendo no se pueden distinguir con fiabilidad; por eso la ronda continúa cuando la llamada termina, salvo que un contacto responda OK por SMS.",13f))
+        content.addView(text("Las llamadas se abren con la aplicación Teléfono habitual de Android/Samsung. Alerta BLE no necesita ser el teléfono predeterminado y nunca cuelga conversaciones automáticamente.",14f))
+
+        content.addView(text("Durante una alerta",18f,true))
+        content.addView(SwitchMaterial(this).apply {
+            text="Contestar en altavoz las llamadas entrantes"; isChecked=store.autoAnswerEnabled
+            setOnCheckedChangeListener { _,v-> store.autoAnswerEnabled=v; if(v) permissions(Manifest.permission.ANSWER_PHONE_CALLS); render() }
+        })
+        content.addView(text("Solo mientras hay una alerta o prueba activa: quien devuelva la llamada podrá hablar aunque la persona no llegue al teléfono. Fuera de una alerta no se contesta nada.",13f))
+        content.addView(SwitchMaterial(this).apply {
+            text="Parar las llamadas cuando un contacto responde OK"; isChecked=store.smsAckEnabled
+            setOnCheckedChangeListener { _,v-> store.smsAckEnabled=v; if(v) permissions(Manifest.permission.RECEIVE_SMS); render() }
+        })
+        content.addView(text("El primer SMS pide responder OK a quien se encargue. Solo cuenta la respuesta de un contacto de la alerta; un buzón de voz nunca la envía. Se avisa al resto y la ubicación se sigue enviando. Una nueva pulsación del botón reanuda las llamadas.",13f))
+        content.addView(SwitchMaterial(this).apply {
+            text="Avisar a los contactos si se cancela la alerta"; isChecked=store.cancelNoticeEnabled
+            setOnCheckedChangeListener { _,v-> store.cancelNoticeEnabled=v; render() }
+        })
+
+        content.addView(text("Contacto responsable",18f,true))
+        guardianSummary=text("",14f); content.addView(guardianSummary)
+        content.addView(button("Elegir contacto responsable") { chooseGuardian() })
+        content.addView(text("Recibe un SMS si la vigilancia sigue con un problema crítico más de ${com.julian.panicbutton.guardian.GuardianPolicy.PROBLEM_AFTER_MS/60_000} min (Bluetooth, batería del botón o del móvil, SIM, permisos…), cuando se resuelve y cuando la vigilancia se desactiva o se reactiva.",13f))
 
         content.addView(SwitchMaterial(this).apply {
             text="Confirmación hablada al recibir la alerta"; isChecked=store.voiceEnabled; isEnabled=!store.monitoringEnabled
@@ -78,7 +100,7 @@ class SettingsActivity:AppCompatActivity() {
         })
         content.addView(button("Probar voz y vibración, sin enviar avisos") { AlertFeedback.play(this,true,preview=true) })
         content.addView(button("Texto personal del SMS") { editEmergencyText() })
-        content.addView(text("Los SMS se intentan enviar a todos los contactos activos, independientemente de las llamadas. No se procesan respuestas OK ni LLAMAME.",13f))
+        content.addView(text("Los SMS se intentan enviar a todos los contactos activos, independientemente de las llamadas. Solo se procesa la respuesta OK de un contacto de la alerta activa; no hay otros comandos por SMS.",13f))
 
         list=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL }; content.addView(list)
         content.addView(button("Ver todos los permisos declarados") { declaredPermissions() })
@@ -158,6 +180,20 @@ class SettingsActivity:AppCompatActivity() {
             .setPositiveButton("Guardar") { _,_-> store.emergencyText=input.text.toString(); render() }.show()
     }
 
+    /** v1.2.0: one of the existing contacts receives surveillance-problem SMS. Never adds a new number. */
+    private fun chooseGuardian() {
+        val contacts=store.contacts().mapNotNull { c-> AlertMessage.normalizePhone(c.phone)?.let { c.copy(phone=it) } }
+        if(contacts.isEmpty()) { Toast.makeText(this,"Añade antes algún contacto en la pantalla principal",Toast.LENGTH_LONG).show(); return }
+        val labels=(listOf("Ninguno (desactivado)")+contacts.map { "${it.name} · ${it.phone}" }).toTypedArray()
+        val current=contacts.indexOfFirst { com.julian.panicbutton.alert.AcknowledgementPolicy.samePhone(it.phone,store.guardianPhone) }+1
+        AlertDialog.Builder(this).setTitle("Contacto responsable")
+            .setSingleChoiceItems(labels,current) { dialog,which->
+                store.guardianPhone=if(which==0) "" else contacts[which-1].phone
+                store.guardianState=com.julian.panicbutton.guardian.GuardianState()
+                render(); dialog.dismiss()
+            }.setNegativeButton("Cancelar",null).show()
+    }
+
     private fun ensureChannels() {
         PanicService.ensureChannels(this)
         getSystemService(NotificationManager::class.java)?.deleteNotificationChannel("telephone_v3")
@@ -174,6 +210,12 @@ class SettingsActivity:AppCompatActivity() {
             append("SMS: ${smsOrigin ?: "pendiente"}")
             if(store.callsEnabled) append(" · llamadas: ${callOrigin ?: "pendiente"}")
             else append(" · llamadas desactivadas")
+        }
+        val guardian=store.contacts().firstOrNull { com.julian.panicbutton.alert.AcknowledgementPolicy.samePhone(it.phone,store.guardianPhone) }
+        guardianSummary.text=when {
+            store.guardianPhone.isBlank() -> "Sin contacto responsable: los problemas solo se avisan en este teléfono"
+            guardian==null -> "El contacto responsable ya no está en la lista. Elige otro"
+            else -> "Responsable: ${guardian.name} · ${guardian.phone}"
         }
         list.removeAllViews()
         val rows=SetupChecks.checks(this)
@@ -215,6 +257,9 @@ class SettingsActivity:AppCompatActivity() {
             "sms" -> permissions(Manifest.permission.SEND_SMS)
             "phone_state" -> permissions(Manifest.permission.READ_PHONE_STATE)
             "call" -> permissions(Manifest.permission.CALL_PHONE)
+            "answer_calls" -> permissions(Manifest.permission.ANSWER_PHONE_CALLS)
+            "receive_sms" -> permissions(Manifest.permission.RECEIVE_SMS)
+            "guardian" -> chooseGuardian()
             "notifications" -> if(Build.VERSION.SDK_INT>=33 && !SetupChecks.has(this,Manifest.permission.POST_NOTIFICATIONS)) permissions(Manifest.permission.POST_NOTIFICATIONS)
                 else launch(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE,packageName))
             "battery" -> {

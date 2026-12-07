@@ -38,6 +38,7 @@ jobs:
           python3 validation/validate-project.py
           python3 validation/check-hardening-v1.1.7.py
           python3 validation/check-welcome-sms-v1.1.8.py
+          python3 validation/check-improvements-v1.2.0.py
 
       - name: Prepare Android SDK for GitHub runner
         shell: bash
@@ -65,5 +66,5 @@ jobs:
           AAPT2="${ANDROID_SDK_ROOT:-${ANDROID_HOME}}/build-tools/34.0.0/aapt2"
           BADGING="$("$AAPT2" dump badging app/build/outputs/apk/debug/app-debug.apk | head -n 1)"
           echo "$BADGING"
-          echo "$BADGING" | grep -F "versionCode='118'"
-          echo "$BADGING" | grep -F "versionName='1.1.8'"
+          echo "$BADGING" | grep -F "versionCode='120'"
+          echo "$BADGING" | grep -F "versionName='1.2.0'"

@@ -194,6 +194,14 @@ class CallCascade(private val context: Context) {
             return
         }
 
+        // v1.2.0: a contact replied OK by SMS. Never place another call; any open call is left to
+        // the Phone app. A new press of the button clears the acknowledgement and resumes calls.
+        if (a.acknowledged) {
+            a.callPhase = "ACKNOWLEDGED"
+            a.callDetail = "${a.acknowledgedBy} ha respondido OK. No se harán más llamadas automáticas"
+            return
+        }
+
         val maxCalls = a.contacts.size * a.plannedCallRounds.coerceAtLeast(a.callRounds)
         if (a.contacts.isEmpty() || a.callIndex >= maxCalls) {
             a.callPhase = "EXHAUSTED"
