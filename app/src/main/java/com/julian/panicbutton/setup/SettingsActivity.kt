@@ -6,6 +6,7 @@ import android.bluetooth.BluetoothAdapter
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
+import com.julian.panicbutton.R
 import android.net.Uri
 import android.os.*
 import android.provider.Settings
@@ -41,13 +42,15 @@ class SettingsActivity:AppCompatActivity() {
 
     override fun onCreate(savedInstanceState:Bundle?) {
         super.onCreate(savedInstanceState); store=SettingsStore(this)
-        val content=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(dp(18),dp(12),dp(18),dp(24)) }
-        val scroll=ScrollView(this).apply { addView(content) }; setContentView(scroll)
+        val content=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(dp(20),dp(12),dp(20),dp(32)) }
+        val scroll=ScrollView(this).apply { setBackgroundColor(color(R.color.paper)); isVerticalScrollBarEnabled=false; addView(content) }; setContentView(scroll)
         ViewCompat.setOnApplyWindowInsetsListener(scroll) { v,i-> val s=i.getInsets(WindowInsetsCompat.Type.systemBars()); v.setPadding(s.left,s.top,s.right,s.bottom); i }
         content.addView(text("Configuración y comprobaciones",24f,true))
         content.addView(text("Alerta BLE ${BuildConfig.VERSION_NAME}",13f))
         content.addView(text("Pulsa cada ajuste para corregirlo. El estado verde confirma el ajuste, no la recepción de una emergencia.",15f))
-        summary=text("",18f,true); content.addView(summary)
+        summary=text("",16f,true).apply { setPadding(dp(16),dp(14),dp(16),dp(14))
+            background=android.graphics.drawable.GradientDrawable().apply { cornerRadius=dp(16).toFloat(); setColor(color(R.color.surface)); setStroke(dp(1),color(R.color.hairline)) } }
+        content.addView(summary,LinearLayout.LayoutParams(-1,-2).apply { topMargin=dp(16); bottomMargin=dp(8) })
         content.addView(button("Volver al inicio") { finish() })
         content.addView(button("Comprobar de nuevo") { render() })
 
@@ -240,10 +243,18 @@ class SettingsActivity:AppCompatActivity() {
         val rows=SetupChecks.checks(this)
         summary.text="${rows.count { it.ok==true }} correctos · ${rows.count { it.ok==false }} pendientes · ${rows.count { it.ok==null }} informativos o por comprobar"
         for(row in rows) {
-            val box=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(dp(12),dp(10),dp(12),dp(10))
-                setBackgroundColor(when(row.ok) { true->Color.rgb(231,245,237); false->Color.rgb(255,239,224); else->Color.rgb(238,242,247) }) }
+            // v1.5.0: one card per check; only a pending check is tinted, so problems stand out.
+            val box=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(dp(16),dp(14),dp(16),dp(14))
+                background=android.graphics.drawable.GradientDrawable().apply {
+                    cornerRadius=dp(16).toFloat()
+                    setColor(color(if(row.ok==false) R.color.alert_soft else R.color.surface))
+                    setStroke(dp(1),color(if(row.ok==false) R.color.status_problem else R.color.hairline))
+                } }
             val state=when(row.ok) { true->"✓ Correcto"; false->"! Pendiente"; else->"i Por comprobar / informativo" }
-            box.addView(text("${row.title}\n$state",17f,true)); box.addView(text(row.detail,15f))
+            box.addView(TextView(this).apply { text=row.title; textSize=17f; setTextColor(color(R.color.ink)); typeface=android.graphics.Typeface.create("sans-serif-medium",android.graphics.Typeface.NORMAL) })
+            box.addView(TextView(this).apply { text=state; textSize=14f; setPadding(0,dp(2),0,dp(6))
+                setTextColor(color(when(row.ok) { true->R.color.status_ready; false->R.color.status_problem; else->R.color.ink_soft })) })
+            box.addView(text(row.detail,15f))
             if(row.action.isNotEmpty()) box.addView(button(row.button) { act(row.action) })
             list.addView(box,LinearLayout.LayoutParams(-1,-2).apply { topMargin=dp(10) })
         }
@@ -412,6 +423,27 @@ class SettingsActivity:AppCompatActivity() {
     }
 
     private fun dp(n:Int)=(n*resources.displayMetrics.density).toInt()
-    private fun text(value:String,size:Float,bold:Boolean=false)=TextView(this).apply { text=value; textSize=size; setTextColor(Color.rgb(26,36,48)); setPadding(0,dp(4),0,dp(4)); if(bold) setTypeface(typeface,android.graphics.Typeface.BOLD) }
-    private fun button(label:String,action:()->Unit)=MaterialButton(this).apply { text=label; isAllCaps=false; minHeight=dp(48); setOnClickListener { action() } }
+    private fun color(id:Int)=androidx.core.content.ContextCompat.getColor(this,id)
+    /**
+     * v1.5.0 type scale: page title 28, section 20 (with air above), body 16/15, notes 14 in a softer ink.
+     * Callers keep their historic sizes; this maps them onto the scale.
+     */
+    private fun text(value:String,size:Float,bold:Boolean=false)=TextView(this).apply {
+        text=value
+        val medium=android.graphics.Typeface.create("sans-serif-medium",android.graphics.Typeface.NORMAL)
+        when {
+            bold && size>=24f -> { textSize=28f; typeface=medium; letterSpacing=-0.02f; setTextColor(color(R.color.ink)); setPadding(0,dp(8),0,dp(2)) }
+            bold && size>=18f -> { textSize=20f; typeface=medium; setTextColor(color(R.color.ink)); setPadding(0,dp(28),0,dp(4)) }
+            bold -> { textSize=size; typeface=medium; setTextColor(color(R.color.ink)); setPadding(0,dp(4),0,dp(4)) }
+            size<=13f -> { textSize=14f; setTextColor(color(R.color.ink_soft)); setLineSpacing(0f,1.15f); setPadding(0,dp(4),0,dp(4)) }
+            else -> { textSize=if(size>=15f) 16f else 15f; setTextColor(color(R.color.ink)); setLineSpacing(0f,1.15f); setPadding(0,dp(4),0,dp(4)) }
+        }
+    }
+    private fun button(label:String,action:()->Unit)=MaterialButton(this,null,com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
+        text=label; isAllCaps=false; letterSpacing=0f; textSize=16f; minHeight=dp(52); insetTop=dp(4); insetBottom=dp(4)
+        gravity=android.view.Gravity.CENTER_VERTICAL or android.view.Gravity.START
+        textAlignment=android.view.View.TEXT_ALIGNMENT_VIEW_START
+        setPadding(dp(18),paddingTop,dp(18),paddingBottom)
+        setOnClickListener { action() }
+    }
 }

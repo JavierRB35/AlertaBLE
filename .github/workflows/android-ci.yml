@@ -71,19 +71,19 @@ jobs:
           AAPT2="${ANDROID_SDK_ROOT:-${ANDROID_HOME}}/build-tools/34.0.0/aapt2"
           BADGING="$("$AAPT2" dump badging app/build/outputs/apk/debug/app-debug.apk | head -n 1)"
           echo "$BADGING"
-          echo "$BADGING" | grep -F "versionCode='140'"
-          echo "$BADGING" | grep -F "versionName='1.4.0'"
+          echo "$BADGING" | grep -F "versionCode='150'"
+          echo "$BADGING" | grep -F "versionName='1.5.0'"
 
       - name: Package flat source ZIP
         shell: bash
         run: |
-          git archive --format=zip --output="AlertaBLEv1_4_0.zip" HEAD
-          unzip -l "AlertaBLEv1_4_0.zip" | head -n 20
+          git archive --format=zip --output="AlertaBLEv1_5_0.zip" HEAD
+          unzip -l "AlertaBLEv1_5_0.zip" | head -n 20
 
       - name: Upload flat source ZIP
         uses: actions/upload-artifact@v4
         with:
-          name: AlertaBLEv1_4_0
-          path: AlertaBLEv1_4_0.zip
+          name: AlertaBLEv1_5_0
+          path: AlertaBLEv1_5_0.zip
           if-no-files-found: error
           retention-days: 30

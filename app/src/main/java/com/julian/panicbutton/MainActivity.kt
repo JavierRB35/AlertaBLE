@@ -114,11 +114,11 @@ class MainActivity : AppCompatActivity() {
             binding.smsPreview.text = store.preview
             binding.logText.text = store.logs().take(16).joinToString("\n").ifEmpty { "Sin eventos" }
             binding.panicButton.text = if (PanicService.armed) "MANTENER PARA PEDIR AYUDA" else "MANTENER PARA PRUEBA COMPLETA"
-            binding.modeText.text = if (store.monitoringEnabled) {
-                "MODO REAL · Las pulsaciones generan ALERTA con SMS, ubicación y llamadas reales."
+            binding.modeText.text = titled(if (store.monitoringEnabled) {
+                "Vigilancia real\nUna pulsación del botón envía la ALERTA: SMS, ubicación y llamadas."
             } else {
-                "MODO PRUEBA · SMS, ubicación y llamadas son reales; los SMS indican claramente que NO es una emergencia."
-            }
+                "Modo prueba\nSMS, ubicación y llamadas son reales, pero los SMS dicen que NO es una emergencia."
+            })
             binding.armButton.text = if (store.monitoringEnabled) "DESACTIVAR VIGILANCIA REAL" else "ACTIVAR VIGILANCIA REAL"
             val alert = runCatching { AlertStore(this@MainActivity).load() }.getOrNull()
             val cancellableAlert = alert?.status in setOf("COUNTDOWN", "OPEN", "UNRESOLVED")
@@ -313,6 +313,46 @@ class MainActivity : AppCompatActivity() {
         binding.cancelButton.setTextColor(Color.WHITE)
         binding.cancelButton.strokeWidth = 0
         binding.cancelButton.contentDescription = if (alertMode) "Cancelar la alerta activa" else "Cancelar la prueba en curso"
+    }
+
+    /** v1.5.0: contacts and buttons render as quiet list rows inside one card, not loose buttons. */
+    private fun listRow(button: MaterialButton, divider: Boolean): MaterialButton = button.apply {
+        val px = resources.displayMetrics.density
+        backgroundTintList = ColorStateList.valueOf(Color.TRANSPARENT)
+        setTextColor(ContextCompat.getColor(this@MainActivity, R.color.ink))
+        rippleColor = ColorStateList.valueOf(ContextCompat.getColor(this@MainActivity, R.color.hairline))
+        gravity = android.view.Gravity.CENTER_VERTICAL or android.view.Gravity.START
+        textAlignment = View.TEXT_ALIGNMENT_VIEW_START
+        isAllCaps = false; textSize = 15f; letterSpacing = 0f
+        typeface = android.graphics.Typeface.DEFAULT
+        setLineSpacing(0f, 1.15f)
+        cornerRadius = 0; strokeWidth = 0; insetTop = 0; insetBottom = 0; elevation = 0f
+        minHeight = (56 * px).toInt()
+        setPadding((18 * px).toInt(), (12 * px).toInt(), (18 * px).toInt(), (12 * px).toInt())
+        if (divider) {
+            val line = android.graphics.drawable.ShapeDrawable().apply { paint.color = ContextCompat.getColor(this@MainActivity, R.color.hairline) }
+            foreground = android.graphics.drawable.LayerDrawable(arrayOf(line)).apply {
+                setLayerInset(0, (18 * px).toInt(), 0, (18 * px).toInt(), 0)
+                setLayerHeight(0, px.toInt().coerceAtLeast(1))
+                setLayerGravity(0, android.view.Gravity.TOP or android.view.Gravity.FILL_HORIZONTAL)
+            }
+        }
+    }
+
+    /** First line in medium weight: "Modo prueba" / "Vigilancia real" reads as a title. */
+    private fun titled(value: String): CharSequence {
+        val end = value.indexOf("\n").takeIf { it > 0 } ?: return value
+        return android.text.SpannableString(value).apply {
+            setSpan(android.text.style.TypefaceSpan("sans-serif-medium"), 0, end, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            setSpan(android.text.style.RelativeSizeSpan(1.2f), 0, end, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+    }
+
+    private fun emptyRow(message: String) = TextView(this).apply {
+        val px = resources.displayMetrics.density
+        text = message; textSize = 15f
+        setTextColor(ContextCompat.getColor(this@MainActivity, R.color.ink_soft))
+        setPadding((18 * px).toInt(), (14 * px).toInt(), (18 * px).toInt(), (14 * px).toInt())
     }
 
     private fun cancelHold() { hold?.let { handler.removeCallbacks(it) }; hold = null }
@@ -527,9 +567,9 @@ class MainActivity : AppCompatActivity() {
     private fun renderContacts() {
         binding.contactContainer.removeAllViews()
         val contacts = store.contacts()
-        if (contacts.isEmpty()) binding.contactContainer.addView(TextView(this).apply { text = "Sin destinatarios. Añade al menos uno para realizar una prueba completa." })
+        if (contacts.isEmpty()) binding.contactContainer.addView(emptyRow("Sin destinatarios. Añade al menos uno para realizar una prueba completa."))
         contacts.forEachIndexed { index, c ->
-            binding.contactContainer.addView(MaterialButton(this, null, androidx.appcompat.R.attr.borderlessButtonStyle).apply {
+            binding.contactContainer.addView(listRow(MaterialButton(this, null, androidx.appcompat.R.attr.borderlessButtonStyle), index > 0).apply {
                 text = "${index + 1}. ${c.name} · ${if (c.enabled) "Activo" else "Desactivado"}\n${c.phone}"
                 isAllCaps = false
                 contentDescription = "Opciones de ${c.name}"
@@ -776,8 +816,8 @@ class MainActivity : AppCompatActivity() {
     private fun renderDevices() {
         binding.deviceContainer.removeAllViews()
         val ids = store.deviceIds()
-        if (ids.isEmpty()) binding.deviceContainer.addView(TextView(this).apply { text = "Ningún botón autorizado" })
-        for (id in ids) binding.deviceContainer.addView(MaterialButton(this).apply {
+        if (ids.isEmpty()) binding.deviceContainer.addView(emptyRow("Ningún botón autorizado. Usa «Añadir botón» y pulsa el botón físico cerca del móvil."))
+        for ((rowIndex, id) in ids.withIndex()) binding.deviceContainer.addView(listRow(MaterialButton(this), rowIndex > 0).apply {
             val enabled = store.deviceEnabled(id)
             val nowWall=System.currentTimeMillis(); val nowElapsed=SystemClock.elapsedRealtime(); val boot=AlertRecord.bootCount(this@MainActivity)
             val signalAge=ButtonHealthPolicy.signalAgeMs(
