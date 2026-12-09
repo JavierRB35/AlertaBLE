@@ -222,6 +222,8 @@ class SettingsActivity:AppCompatActivity() {
                 if(pm?.isIgnoringBatteryOptimizations(packageName)==true) launch(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
                 else launch(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,Uri.parse("package:$packageName")),Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
             }
+            "exact_alarm" -> if(Build.VERSION.SDK_INT>=31)
+                launch(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,Uri.parse("package:$packageName")))
             "sms_sim" -> chooseSim(false)
             "call_sim" -> chooseSim(true)
             "sound" -> launch(Intent(Settings.ACTION_SOUND_SETTINGS))

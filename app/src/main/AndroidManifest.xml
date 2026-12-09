@@ -20,6 +20,7 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <uses-permission android:name="android.permission.REQUEST_OBSERVE_COMPANION_DEVICE_PRESENCE" />
@@ -35,6 +36,7 @@
         <activity android:name=".setup.SettingsActivity" android:exported="false" />
         <receiver android:name=".ble.BleScanReceiver" android:exported="false" android:directBootAware="true" />
         <receiver android:name=".service.ControlReceiver" android:exported="false" android:directBootAware="true" />
+        <receiver android:name=".service.IdleWatchdogReceiver" android:exported="false" android:directBootAware="true" />
         <receiver android:name=".sms.SmsStatusReceiver" android:exported="false" android:directBootAware="true" />
         <receiver android:name=".sms.ContactWelcomeSmsReceiver" android:exported="false" android:directBootAware="true" />
         <receiver android:name=".service.RecoveryReceiver" android:exported="true" android:directBootAware="true">

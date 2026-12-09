@@ -39,6 +39,7 @@ jobs:
           python3 validation/validate-project.py
           python3 validation/check-hardening-v1.1.7.py
           python3 validation/check-welcome-sms-v1.1.8.py
+          python3 validation/check-idle-watchdog-v1.1.9.py
 
       - name: Prepare Android SDK for GitHub runner
         shell: bash
@@ -66,19 +67,19 @@ jobs:
           AAPT2="${ANDROID_SDK_ROOT:-${ANDROID_HOME}}/build-tools/34.0.0/aapt2"
           BADGING="$("$AAPT2" dump badging app/build/outputs/apk/debug/app-debug.apk | head -n 1)"
           echo "$BADGING"
-          echo "$BADGING" | grep -F "versionCode='118'"
-          echo "$BADGING" | grep -F "versionName='1.1.8'"
+          echo "$BADGING" | grep -F "versionCode='119'"
+          echo "$BADGING" | grep -F "versionName='1.1.9'"
 
       - name: Package flat source ZIP
         shell: bash
         run: |
-          git archive --format=zip --output="AlertaBLEv1_1_8.zip" HEAD
-          unzip -l "AlertaBLEv1_1_8.zip" | head -n 20
+          git archive --format=zip --output="AlertaBLEv1_1_9.zip" HEAD
+          unzip -l "AlertaBLEv1_1_9.zip" | head -n 20
 
       - name: Upload flat source ZIP
         uses: actions/upload-artifact@v4
         with:
-          name: AlertaBLEv1_1_8
-          path: AlertaBLEv1_1_8.zip
+          name: AlertaBLEv1_1_9
+          path: AlertaBLEv1_1_9.zip
           if-no-files-found: error
           retention-days: 30

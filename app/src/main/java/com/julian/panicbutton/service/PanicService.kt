@@ -34,6 +34,7 @@ class PanicService : Service() {
         const val RESTORE_STATUS_NOTIFICATION="restore_status_notification"
         const val CONFIRM_CANCEL="confirm_cancel"
         const val EXTRA_SOURCE="source"; const val EXTRA_ALERT_ID="alert_id"; const val VISIBLE="visible"
+        const val EXTRA_IDLE_WATCHDOG="idle_watchdog"
         const val CHANNEL="monitoring_v3"
         const val PROBLEMS_CHANNEL="critical_problems_v1"
         const val EMERGENCY_CHANNEL="emergency_v1"
@@ -77,6 +78,7 @@ class PanicService : Service() {
                     settings.monitoringEnabled=false; settings.smsConsent=false; settings.monitoringStartedWall=0L; settings.monitoringStartedElapsed=-1L; settings.monitoringStartedBoot=-1
                     settings.healthIssueSignature=""; settings.healthAdvisorySignature=""; settings.healthStatus="Supervisión detenida"
                     BleScanner(context).stop()
+                    IdleWatchdog.cancel(context)
                     runCatching { context.getSystemService(NotificationManager::class.java)?.cancel(PROBLEM_NOTIFICATION_ID) }
                 }
                 if(cancelled || action==DISARM || (action==CANCEL && instance?.simulating==true)) {
@@ -102,6 +104,21 @@ class PanicService : Service() {
             lastWakeAttempt=now
             runCatching { ContextCompat.startForegroundService(context,Intent(context,PanicService::class.java).setAction(RESTORE)) }
                 .onFailure { issue(context,"Petición guardada; Android no permitió recuperar el servicio. Abre Alerta BLE") }
+        }
+        /**
+         * Called by [IdleWatchdogReceiver] while the phone may be in deep sleep. A live service
+         * is checked synchronously (onReceive and the service handler share the main thread).
+         * If the service is gone, it is restored and performs the same check on start.
+         */
+        fun idleWatchdog(context:Context) {
+            val service=instance
+            if(service!=null) { service.idleWatchdogCheck(); return }
+            val s=SettingsStore(context)
+            if(!s.monitoringEnabled || !s.smsConsent) return
+            runCatching {
+                ContextCompat.startForegroundService(context,Intent(context,PanicService::class.java)
+                    .setAction(RESTORE).putExtra(EXTRA_IDLE_WATCHDOG,true))
+            }.onFailure { issue(context,"La comprobación periódica no pudo recuperar la vigilancia. Abre Alerta BLE") }
         }
         /**
          * Android 13+ may let the user swipe away an ongoing foreground-service notification.
@@ -290,6 +307,15 @@ class PanicService : Service() {
     private var automationWakeLock:PowerManager.WakeLock?=null
     private var automationWakeAlertId=""
     private var automationWakeUntilAge=0L
+    // Deep-sleep supervision (v1.1.9): see IdleWatchdog.
+    private var idleWatchdogWakeLock:PowerManager.WakeLock?=null
+    private var healthDeferredUntil=0L
+    private val idleWatchdogSettled=Runnable {
+        healthDeferredUntil=0L
+        lastHealthCheck=-(HEALTH_CHECK_INTERVAL_MS+1L)
+        step()
+        releaseIdleWatchdogWake()
+    }
     // Android 13+ lets the user dismiss a foreground-service notification. Do not repost
     // the quiet surveillance card on every 1 s service tick. A user swipe is handled by the
     // notification deleteIntent and is restored only while this live service is still monitoring.
@@ -348,7 +374,7 @@ class PanicService : Service() {
             DISARM -> {
                 store.monitoringEnabled=false; store.smsConsent=false; store.monitoringStartedWall=0L; store.monitoringStartedElapsed=-1L; store.monitoringStartedBoot=-1
                 store.healthIssueSignature=""; store.healthAdvisorySignature=""; store.healthStatus="Supervisión detenida"
-                cancel(); BleScanner(this).stop(); stopSelf(); return START_NOT_STICKY
+                cancel(); BleScanner(this).stop(); IdleWatchdog.cancel(this); stopSelf(); return START_NOT_STICKY
             }
             CANCEL -> cancel()
             ARM -> if(store.smsConsent) {
@@ -400,6 +426,10 @@ class PanicService : Service() {
             }
         }
         handler.removeCallbacks(tick); handler.post(tick)
+        if(store.monitoringEnabled) {
+            IdleWatchdog.schedule(this)
+            if(intent?.getBooleanExtra(EXTRA_IDLE_WATCHDOG,false)==true) idleWatchdogCheck()
+        }
         if(store.monitoringEnabled) store.recoveryStatus=if(com.julian.panicbutton.data.RuntimeStorage.unlocked(this))
             "Servicio iniciado con el teléfono desbloqueado. Comprueba la recepción con el botón" else
             "Servicio iniciado antes del primer desbloqueo. La recepción, SIM y Bluetooth requieren comprobación"
@@ -474,8 +504,29 @@ class PanicService : Service() {
         automationWakeLock?.let { if(it.isHeld) it.release() }
         automationWakeLock=null; automationWakeAlertId=""; automationWakeUntilAge=0L
     }
+    /**
+     * Deep-sleep check fired by [IdleWatchdog]. Holds a bounded wake lock, repairs both BLE routes
+     * if the heartbeat is stale, gives them [IdleWatchdog.SETTLE_MS] to receive the next beacon and
+     * only then evaluates health, so a merely stuck scan does not raise a false critical warning.
+     */
+    private fun idleWatchdogCheck() {
+        if(!store.monitoringEnabled) return
+        releaseIdleWatchdogWake()
+        idleWatchdogWakeLock=getSystemService(PowerManager::class.java)
+            ?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK,"AlertaBLE:vigilancia-reposo")
+            ?.apply { setReferenceCounted(false); acquire(IdleWatchdog.HOLD_MS) }
+        healthDeferredUntil=SystemClock.elapsedRealtime()+IdleWatchdog.SETTLE_MS
+        step()
+        handler.removeCallbacks(idleWatchdogSettled)
+        handler.postDelayed(idleWatchdogSettled,IdleWatchdog.SETTLE_MS)
+    }
+    private fun releaseIdleWatchdogWake() {
+        idleWatchdogWakeLock?.let { if(it.isHeld) runCatching { it.release() } }
+        idleWatchdogWakeLock=null
+    }
     private fun healthCheck() {
         val elapsed=SystemClock.elapsedRealtime()
+        if(elapsed<healthDeferredUntil) return
         if(elapsed-lastHealthCheck<HEALTH_CHECK_INTERVAL_MS || !store.monitoringEnabled) return
         lastHealthCheck=elapsed
         val critical=mutableListOf<String>()
@@ -516,6 +567,8 @@ class PanicService : Service() {
         val power=getSystemService(PowerManager::class.java)
         if(power?.isIgnoringBatteryOptimizations(packageName)!=true)
             advisory.add("Android puede limitar la recuperación por optimización de batería")
+        if(!IdleWatchdog.exactAllowed(this))
+            advisory.add("despertador exacto no permitido; en reposo el aviso de botón no detectado puede retrasarse")
 
         val validContacts=store.contacts().filter { it.enabled }.mapNotNull { AlertMessage.normalizePhone(it.phone) }.distinct()
         if(validContacts.isEmpty()) critical.add("no hay destinatarios válidos y activos")
@@ -677,6 +730,8 @@ class PanicService : Service() {
                     store.scanIssue=it.message ?: "No se pudo reparar la escucha BLE"
                 }
             }
+            // Self-repair of the deep-sleep alarm chain (e.g. alarm lost after an OEM cleanup).
+            if(IdleWatchdog.overdue(IdleWatchdog.scheduledAtElapsed,now)) IdleWatchdog.schedule(this)
             healthCheck()
         }
         val journal=AlertStore(this)
@@ -1064,7 +1119,8 @@ class PanicService : Service() {
     }
 
     override fun onDestroy() {
-        handler.removeCallbacksAndMessages(null); releaseAutomationWake(); releaseSearch(); AlertFeedback.stop()
+        // The IdleWatchdog alarm is deliberately NOT cancelled here: it is what restores the service.
+        handler.removeCallbacksAndMessages(null); releaseAutomationWake(); releaseIdleWatchdogWake(); releaseSearch(); AlertFeedback.stop()
         if(bluetoothReceiverRegistered) runCatching { unregisterReceiver(bluetoothReceiver) }
         if(instance===this) instance=null
         super.onDestroy()

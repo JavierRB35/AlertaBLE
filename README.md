@@ -1,4 +1,4 @@
-# AlertaBLE v1.1.8
+# AlertaBLE v1.1.9
 
 Primera versión estable para uso personal de **Alerta BLE** sobre el entorno AndroidIDE-Rv2 validado del proyecto.
 
@@ -34,8 +34,16 @@ Para cada Shelly nuevo conviene ejecutar una vez **Comprobar baliza + buzzer She
 ## Verificación de versión del APK
 
 - `build-on-phone.sh` elimina `app/build` antes de compilar para impedir que se reutilicen artefactos antiguos.
-- Tras compilar, usa el AAPT2 de AndroidIDE para leer el APK real y exige `versionCode 118` y `versionName 1.1.8`.
+- Tras compilar, usa el AAPT2 de AndroidIDE para leer el APK real y exige `versionCode 119` y `versionName 1.1.9`.
 - Si el APK no contiene exactamente esos metadatos, el script termina con error y **no lo copia a Descargas**.
+
+## Novedades v1.1.9 — vigilancia que no se congela en reposo
+
+- Un despertador del sistema comprueba el botón **cada 10 minutos** aunque el móvil esté en reposo profundo (Doze). Antes, si el botón dejaba de emitir, el aviso crítico podía retrasarse horas.
+- En cada comprobación se reparan las rutas BLE, se esperan 15 s a la siguiente baliza y solo entonces se evalúa la salud, para no dar falsos avisos.
+- Si el servicio había desaparecido, el despertador lo restaura. Nunca genera una alerta por sí mismo.
+- Aviso crítico de botón no detectado con el móvil en reposo: en unos **15 minutos** como máximo.
+- En Android 14+ hay que conceder **Alarmas y recordatorios** en Configuración; sin ese permiso el despertador puede retrasarse y se muestra como aviso no crítico.
 
 ## Novedades v1.1.8 — límite estricto para el SMS de alta
 
@@ -175,14 +183,14 @@ sh build-on-phone.sh
 APK esperado:
 
 ```text
-/storage/emulated/0/Download/AlertaBLE_v1.1.8.apk
+/storage/emulated/0/Download/AlertaBLE_v1.1.9.apk
 ```
 
 El script usa deliberadamente `sh ./gradlew`, `JAVA_OPTS=-Xmx768m`, `--no-daemon`, `--max-workers=1` y el AAPT2 de AndroidIDE.
 
 ## Nota sobre firma
 
-El flujo `build-on-phone.sh` genera el APK `debug` habitual para mantener compatibilidad con las instalaciones anteriores realizadas en el teléfono. Esta es la **release funcional v1.1.8 para instalación directa**. Para publicar en Google Play será necesario crear y custodiar una clave de firma de publicación y generar el artefacto firmado correspondiente.
+El flujo `build-on-phone.sh` genera el APK `debug` habitual para mantener compatibilidad con las instalaciones anteriores realizadas en el teléfono. Esta es la **release funcional v1.1.9 para instalación directa**. Para publicar en Google Play será necesario crear y custodiar una clave de firma de publicación y generar el artefacto firmado correspondiente.
 
 ## v1.1.6 — alta de contactos y números de origen
 

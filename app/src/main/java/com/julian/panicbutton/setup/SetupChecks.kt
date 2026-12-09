@@ -140,6 +140,12 @@ object SetupChecks {
         val power=c.getSystemService(PowerManager::class.java)
         val exempt=power?.isIgnoringBatteryOptimizations(c.packageName)
         rows.add(SetupCheck("battery","Batería sin optimización para Alerta BLE",exempt,if(exempt==true) "Excepción concedida. Puede aumentar el consumo" else "Pendiente. Android puede limitar la recuperación en segundo plano","battery",if(exempt==true) "Revisar" else "Permitir actividad"))
+        if(Build.VERSION.SDK_INT>=31) {
+            val exact=com.julian.panicbutton.service.IdleWatchdog.exactAllowed(c)
+            rows.add(SetupCheck("exact_alarm","Alarmas y recordatorios (comprobación en reposo)",exact,
+                if(exact) "Permitido. Con el móvil en reposo se comprueba el botón cada 10 min"
+                else "Pendiente. Con el móvil en reposo, el aviso de botón no detectado puede retrasarse","exact_alarm",if(exact) "Revisar" else "Permitir"))
+        }
         if(Build.VERSION.SDK_INT>=28) {
             val restricted=c.getSystemService(ActivityManager::class.java)?.isBackgroundRestricted
             rows.add(SetupCheck("restricted","Restricción de actividad en segundo plano",restricted?.not(),if(restricted==true) "Android informa de actividad restringida" else if(restricted==false) "Android no informa de esta restricción" else "No se pudo comprobar","app","Abrir ficha de la app"))
