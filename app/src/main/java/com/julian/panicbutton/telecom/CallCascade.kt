@@ -196,6 +196,14 @@ class CallCascade(private val context: Context) {
             return
         }
 
+        // v1.2.0: a contact replied OK by SMS. Never place another call; any open call is left to
+        // the Phone app. A new press of the button clears the acknowledgement and resumes calls.
+        if (a.acknowledged) {
+            a.callPhase = "ACKNOWLEDGED"
+            a.callDetail = "${a.acknowledgedBy} ha respondido OK. No se harán más llamadas automáticas"
+            return
+        }
+
         val maxCalls = a.contacts.size * a.plannedCallRounds.coerceAtLeast(a.callRounds)
         if (a.contacts.isEmpty() || a.callIndex >= maxCalls) {
             a.callPhase = "EXHAUSTED"
@@ -292,6 +300,13 @@ class CallCascade(private val context: Context) {
             return
         }
         val callAge = age - a.callSinceAge
+        // v1.3.0: an auto-answered callback may now be the active call; endCall() would cut it.
+        if (!a.callForeignSeen && AutoAnswer.answeredWithin(callAge)) {
+            a.callForeignSeen = true
+            journal.save(a)
+            SettingsStore(context).log("Llamada entrante contestada durante la llamada de alerta: no se colgará automáticamente")
+            return
+        }
         if (!CallLimitPolicy.shouldHangUp(a.callMaxMs, callAge, a.callHangupRequested, a.callForeignSeen,
                 state == TelephonyManager.CALL_STATE_OFFHOOK)) return
 

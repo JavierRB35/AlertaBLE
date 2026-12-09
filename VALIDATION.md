@@ -285,3 +285,12 @@ Validación estructural: `validation/run-regression-audit.sh`. La compilación A
 - El SMS de alta diferencia número registrado y número(s) de origen.
 - Los números de origen se validan con la misma normalización que los destinatarios.
 - Si falta origen, el SMS de bienvenida permanece en cola.
+
+## v1.3.0 — revisión explícita de la decisión de v0.5.5/v0.5.6
+
+A petición del propietario, y para el uso previsto (una persona mayor), se revisa la decisión «sin auto-respuesta ni SMS de confirmación». Desde v1.3.0:
+
+- Se contesta automáticamente una llamada entrante **solo durante una alerta activa**. No hay rol de marcador ni `InCallService`, y la app nunca cuelga.
+- Se acepta un único SMS de respuesta, «OK», **solo de un contacto de la alerta activa**. Detiene las llamadas nuevas y nada más. `LLAMAME` y los códigos siguen eliminados.
+
+Los nuevos contratos están en `validation/check-improvements-v1.3.0.py`. Las pruebas físicas pendientes están en `RELEASE_v1.3.0.md`.

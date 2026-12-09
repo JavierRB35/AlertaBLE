@@ -14,6 +14,7 @@ java -cp "$ALERTA_GRADLE_LIB/*" org.jetbrains.kotlin.cli.jvm.K2JVMCompiler -no-s
     -classpath "$ALERTA_TEST_CP" -d "$ALERTA_TEST_OUT" \
     app/src/main/java/com/julian/panicbutton/alert/AlertPolicy.kt \
     app/src/main/java/com/julian/panicbutton/alert/AlertStore.kt \
+    app/src/main/java/com/julian/panicbutton/alert/AcknowledgementPolicy.kt \
     app/src/main/java/com/julian/panicbutton/data/RuntimeStorage.kt \
     app/src/main/java/com/julian/panicbutton/location/LocationPolicy.kt \
     app/src/main/java/com/julian/panicbutton/sms/AlertMessage.kt \

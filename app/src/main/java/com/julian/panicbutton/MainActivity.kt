@@ -70,6 +70,11 @@ class MainActivity : AppCompatActivity() {
             renderDevices()
         }
     }
+    private val enhancementPermissions = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { granted ->
+        if (granted.isNotEmpty()) store.log("Permisos de mejoras v1.2.0: " + granted.entries.joinToString(" · ") {
+            "${it.key.removePrefix("android.permission.")} ${if (it.value) "concedido" else "pendiente"}"
+        })
+    }
     private val permissions = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         val action = pendingAction
         pendingAction = null
@@ -138,7 +143,8 @@ class MainActivity : AppCompatActivity() {
                         java.text.SimpleDateFormat("HH:mm",java.util.Locale.getDefault()).format(java.util.Date(a.createdWall+relativeAge))
                     }
                 }.joinToString(", ")
-                val activationSummary="Activaciones: ${1+a.retriggerCount}" + if(activationTimes.isNotEmpty()) " · $activationTimes" else ""
+                val activationSummary="Activaciones: ${1+a.retriggerCount}" + (if(activationTimes.isNotEmpty()) " · $activationTimes" else "") +
+                    (if(a.acknowledged) "\nAtendida: ${a.acknowledgedBy} respondió OK · sin más llamadas automáticas" else "")
                 "Alerta · ${a.latestSource} · $phase\n$activationSummary\n" + a.contacts.joinToString("\n") { c ->
                     val jobs = a.sms.filter { it.phone == c.phone }
                     "${c.name} · primer aviso: ${jobs.firstOrNull()?.detail ?: "Aviso pendiente"}" +
@@ -183,6 +189,7 @@ class MainActivity : AppCompatActivity() {
         trySendPendingWelcomeSms(showFeedback = false)
         handler.post(refresh)
         handler.postDelayed({ maybeOfferCompanionReinforcement() }, 900L)
+        handler.postDelayed({ if (!isFinishing) requestEnhancementPermissionsOnce() }, 1_500L)
         handleIntentAction(intent)
         val section = intent.getStringExtra("section")
         if (section != null) {
@@ -289,10 +296,8 @@ class MainActivity : AppCompatActivity() {
             }
         }
         binding.armButton.setOnClickListener {
-            if (store.monitoringEnabled) {
-                store.smsConsent = false
-                sendControl(PanicService.DISARM)
-            } else if (!PanicService.simulatingNow) requestAction(PanicService.ARM)
+            if (store.monitoringEnabled) confirmDisarm()
+            else if (!PanicService.simulatingNow) requestAction(PanicService.ARM)
         }
         binding.addContactButton.setOnClickListener { chooseContactSource() }
         binding.addDeviceButton.setOnClickListener { requestAction("addDevice") }
@@ -402,6 +407,42 @@ class MainActivity : AppCompatActivity() {
                 .setAction(action).putExtra(PanicService.EXTRA_SOURCE, "Botón de pantalla").putExtra(PanicService.VISIBLE, true))
         }.onFailure { store.status = "No se pudo iniciar. Abre la app y revisa permisos (${it.javaClass.simpleName})." }
     }
+    /**
+     * v1.2.0: switching surveillance off is never a single accidental tap. With an active alert
+     * the dialog says plainly that it will be cancelled and the contacts told so.
+     */
+    private fun confirmDisarm() {
+        val alert = runCatching { AlertStore(this).load() }.getOrNull()
+            ?.takeIf { it.status in setOf("COUNTDOWN", "OPEN", "UNRESOLVED") }
+        val guardian = com.julian.panicbutton.guardian.GuardianNotifier.configuredPhone(store) != null
+        val message = buildString {
+            append("Los botones dejarán de enviar avisos hasta que vuelvas a activar la vigilancia.")
+            if (alert != null) append("\n\nHay una ${if (alert.test) "prueba" else "ALERTA"} activa: se cancelará" +
+                if (store.cancelNoticeEnabled) " y se avisará a los contactos de la cancelación." else ".")
+            if (guardian) append("\n\nSe enviará un SMS al contacto responsable.")
+        }
+        AlertDialog.Builder(this)
+            .setTitle(if (alert != null && !alert.test) "¿Desactivar y cancelar la alerta?" else "¿Desactivar la vigilancia?")
+            .setMessage(message)
+            .setNegativeButton("No, mantener", null)
+            .setPositiveButton("Sí, desactivar") { _, _ ->
+                store.smsConsent = false
+                sendControl(PanicService.DISARM)
+            }
+            .show()
+    }
+
+    /** v1.2.0: ask once for the enhancement permissions; Android grants them silently when the Phone/SMS groups are already allowed. */
+    private fun requestEnhancementPermissionsOnce() {
+        val wanted = buildList {
+            if (store.autoAnswerEnabled) add(Manifest.permission.ANSWER_PHONE_CALLS)
+            if (store.smsAckEnabled) add(Manifest.permission.RECEIVE_SMS)
+        }.filter { !SetupChecks.has(this, it) && !store.asked(it) }
+        if (wanted.isEmpty()) return
+        wanted.forEach { store.markAsked(it) }
+        runCatching { enhancementPermissions.launch(wanted.toTypedArray()) }
+    }
+
     private fun sendControl(action: String, expectedAlertId: String? = null) {
         PanicService.control(this, action, expectedAlertId)
     }

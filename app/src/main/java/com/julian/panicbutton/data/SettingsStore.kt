@@ -445,6 +445,47 @@ class SettingsStore(private val context: Context) {
         get() = prefs.getBoolean("sms_consent", false)
         set(value) { check(prefs.edit().putBoolean("sms_consent", value).commit()) { "No se pudo guardar el estado de avisos reales" } }
 
+    // ---- v1.2.0 additions. New keys only: an in-place update keeps every v1.1.x setting intact. ----
+
+    /** Answer incoming calls on speaker while an alert is active. Needs ANSWER_PHONE_CALLS. */
+    var autoAnswerEnabled: Boolean
+        get() = prefs.getBoolean("auto_answer_v1", true)
+        set(value) { check(prefs.edit().putBoolean("auto_answer_v1", value).commit()) { "No se pudo guardar la respuesta automática" } }
+
+    /** Stop new cascade calls when an alert contact replies OK by SMS. Needs RECEIVE_SMS. */
+    var smsAckEnabled: Boolean
+        get() = prefs.getBoolean("sms_ack_v1", true)
+        set(value) { check(prefs.edit().putBoolean("sms_ack_v1", value).commit()) { "No se pudo guardar la respuesta OK" } }
+
+    /** Tell the contacts that the alert was cancelled on the phone. */
+    var cancelNoticeEnabled: Boolean
+        get() = prefs.getBoolean("cancel_notice_v1", true)
+        set(value) { check(prefs.edit().putBoolean("cancel_notice_v1", value).commit()) { "No se pudo guardar el aviso de cancelación" } }
+
+    /** Responsible contact for surveillance problems. Empty = feature off (default). */
+    var guardianPhone: String
+        get() = prefs.getString("guardian_phone_v1", "") ?: ""
+        set(value) { check(prefs.edit().putString("guardian_phone_v1", value.trim().take(24)).commit()) { "No se pudo guardar el contacto responsable" } }
+
+    var guardianState: com.julian.panicbutton.guardian.GuardianState
+        get() = com.julian.panicbutton.guardian.GuardianState(
+            prefs.getLong("guardian_problem_since_v1", -1L),
+            prefs.getBoolean("guardian_notified_open_v1", false),
+            prefs.getLong("guardian_last_notified_v1", -1L),
+            prefs.getLong("guardian_next_attempt_v1", -1L)
+        )
+        set(value) {
+            check(prefs.edit().putLong("guardian_problem_since_v1", value.problemSinceWall)
+                .putBoolean("guardian_notified_open_v1", value.notifiedOpen)
+                .putLong("guardian_last_notified_v1", value.lastNotifiedWall)
+                .putLong("guardian_next_attempt_v1", value.nextAttemptWall).commit()) { "No se pudo guardar el estado del contacto responsable" }
+        }
+
+    /** True after the responsible contact was told that surveillance was switched off. */
+    var guardianDisarmNotified: Boolean
+        get() = prefs.getBoolean("guardian_disarm_notified_v1", false)
+        set(value) { prefs.edit().putBoolean("guardian_disarm_notified_v1", value).apply() }
+
     var testLabel: Boolean
         get() = prefs.getBoolean("test_label", true)
         set(value) { prefs.edit().putBoolean("test_label", value).apply() }

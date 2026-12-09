@@ -11,7 +11,11 @@ import kotlin.math.ceil
 object AlertMessage {
     private fun sourceText(source: String): String = source.trim().take(60).replace(Regex("[\\r\\n\\t]+"), " ")
 
-    fun initial(source: String, test: Boolean, custom: String = "", retriggered: Boolean = false): String {
+    /**
+     * v1.2.0: the phone may be busy calling other contacts, so the text asks to insist. The OK hint
+     * is only added when SMS replies can really be read (permission + setting at alert creation).
+     */
+    fun initial(source: String, test: Boolean, custom: String = "", retriggered: Boolean = false, ackHint: Boolean = false): String {
         val title = when {
             test && retriggered -> "PRUEBA REITERADA Alerta BLE. No es emergencia."
             test -> "PRUEBA Alerta BLE. No es emergencia."
@@ -20,7 +24,20 @@ object AlertMessage {
         }
         val origin = sourceText(source).let { if (it.isEmpty()) "" else " Origen: $it." }
         val extra = custom.trim().take(160).replace(Regex("[\\r\\n\\t]+"), " ").let { if (it.isEmpty()) "" else " $it" }
-        return "$title$origin$extra Buscando ubicacion. Llama a este telefono."
+        val reply = if (ackHint) " Si te encargas, responde OK a este SMS." else ""
+        return "$title$origin$extra Buscando ubicacion. Llama a este telefono; si comunica, insiste.$reply"
+    }
+
+    /** Sent to contacts that already received something when the alert is cancelled on the phone. */
+    fun cancelled(test: Boolean, time: String): String =
+        if (test) "PRUEBA Alerta BLE cancelada en el telefono a las $time. No era una emergencia."
+        else "Alerta BLE: la alerta se ha CANCELADO en el telefono a las $time. Si tienes dudas, llama."
+
+    /** Relayed to the other contacts when one of them answers OK. */
+    fun acknowledged(name: String, test: Boolean): String {
+        val who = sourceText(name).ifEmpty { "Un contacto" }
+        val title = if (test) "PRUEBA Alerta BLE." else "Alerta BLE."
+        return "$title $who ha respondido OK y se encarga. Se detienen las llamadas automaticas; la ubicacion se seguira enviando."
     }
 
     fun compose(fix: GeoFix?, nowElapsed: Long, nowWall: Long, update: Boolean, test: Boolean, source: String = ""): String {

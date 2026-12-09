@@ -1,4 +1,4 @@
-# AlertaBLE v1.2.0
+# AlertaBLE v1.3.0
 
 Primera versión estable para uso personal de **Alerta BLE** sobre el entorno AndroidIDE-Rv2 validado del proyecto.
 
@@ -36,6 +36,20 @@ Para cada Shelly nuevo conviene ejecutar una vez **Comprobar baliza + buzzer She
 - `build-on-phone.sh` elimina `app/build` antes de compilar para impedir que se reutilicen artefactos antiguos.
 - Tras compilar, usa el AAPT2 de AndroidIDE para leer el APK real y exige `versionCode 120` y `versionName 1.2.0`.
 - Si el APK no contiene exactamente esos metadatos, el script termina con error y **no lo copia a Descargas**.
+
+## Novedades v1.3.0 — mejoras funcionales para una persona mayor
+
+Actualización **encima** de la v1.2.0: no cambia ninguna clave de configuración. Contactos, botones, SIM, rondas, pulsaciones, textos y estado de vigilancia se conservan. Los ajustes nuevos usan claves nuevas con valor por defecto. Detalle y pruebas físicas pendientes en `RELEASE_v1.3.0.md`.
+
+- **Contestar en altavoz durante una alerta**: si alguien devuelve la llamada mientras la alerta está activa, se contesta automáticamente tras ~3 s de tono. Fuera de una alerta no se contesta nada. Las llamadas entrantes nunca se cuelgan; solo la propia llamada de alerta puede cortarse al llegar a la duración máxima (v1.2.0).
+- **«OK» por SMS**: el primer SMS pide responder OK a quien se encargue. La respuesta de un contacto de esa alerta detiene las llamadas *nuevas*, avisa al resto y mantiene el envío de ubicación. Un buzón de voz no puede enviarla. Una nueva pulsación del botón reanuda las llamadas.
+- **SMS más claro**: «Llama a este telefono; si comunica, insiste.»
+- **Contacto responsable** (opcional): recibe un SMS si la vigilancia sigue con un problema crítico más de 15 min, un recordatorio cada 12 h, y otro al resolverse; también cuando la vigilancia se desactiva o se reactiva.
+- **Desactivar vigilancia pide confirmación**. Si hay una alerta activa, se dice que se cancelará.
+- **Aviso de cancelación**: los contactos que ya recibieron el aviso reciben un SMS si la alerta se cancela en el teléfono.
+- **Comprobación de firma** en `build-on-phone.sh` para no generar un APK que no pueda instalarse encima.
+
+Estas funciones revisan de forma explícita la decisión de v0.5.5/v0.5.6 («sin auto-respuesta ni SMS de confirmación»). Las salvaguardas están en `validation/check-improvements-v1.3.0.py`.
 
 ## Novedades v1.2.0 — duración máxima de cada llamada
 
@@ -199,7 +213,9 @@ El script usa deliberadamente `sh ./gradlew`, `JAVA_OPTS=-Xmx768m`, `--no-daemon
 
 ## Nota sobre firma
 
-El flujo `build-on-phone.sh` genera el APK `debug` habitual para mantener compatibilidad con las instalaciones anteriores realizadas en el teléfono. Esta es la **release funcional v1.2.0 para instalación directa**. Para publicar en Google Play será necesario crear y custodiar una clave de firma de publicación y generar el artefacto firmado correspondiente.
+El flujo `build-on-phone.sh` genera el APK `debug` habitual para mantener compatibilidad con las instalaciones anteriores realizadas en el teléfono. Esta es la **release funcional v1.3.0 para instalación directa**.
+
+Desde v1.3.0, `build-on-phone.sh` compara la huella SHA-256 del certificado del APK con `EXPECTED_CERT_SHA256`. Rellénala una vez con la huella de la app instalada (`keytool -list -v -keystore ~/.android/debug.keystore -storepass android`). Si no coincide, el script falla y no copia el APK. **Nunca desinstales para resolver un conflicto de firma**: con `allowBackup=false` se perdería toda la configuración. Guarda una copia privada de `~/.android/debug.keystore` fuera del teléfono y nunca en el repositorio. Para publicar en Google Play será necesario crear y custodiar una clave de firma de publicación y generar el artefacto firmado correspondiente.
 
 ## v1.1.6 — alta de contactos y números de origen
 

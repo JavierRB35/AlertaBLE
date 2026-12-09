@@ -22,6 +22,7 @@ import com.julian.panicbutton.ble.PanicDeviceRegistry
 import com.julian.panicbutton.data.SettingsStore
 import com.julian.panicbutton.location.*
 import com.julian.panicbutton.sms.*
+import com.julian.panicbutton.telecom.AutoAnswer
 import com.julian.panicbutton.telecom.CallCascade
 import com.julian.panicbutton.setup.SimSelection
 import java.util.UUID
@@ -56,7 +57,9 @@ class PanicService : Service() {
         fun control(context:Context,action:String,expectedAlertId:String?=null) {
             runCatching {
                 val settings=SettingsStore(context)
+                val wasMonitoring=settings.monitoringEnabled
                 var cancelled=false
+                var cancelledAlert:AlertRecord?=null
                 var staleRequest=false
                 AlertStore(context).update { a ->
                     if(a.status in setOf("COUNTDOWN","OPEN","UNRESOLVED") && action in setOf(CANCEL,DISARM)) {
@@ -67,8 +70,11 @@ class PanicService : Service() {
                         a.status="CANCELLED"
                         a.stopQueued("Pendiente detenido por el usuario")
                         cancelled=true
+                        cancelledAlert=a
                     }
                 }
+                // v1.2.0: contacts already warned are told that the alert was cancelled on the phone.
+                cancelledAlert?.let { notifyCancellation(context,it) }
                 if(staleRequest) {
                     settings.status="La solicitud de cancelación pertenecía a otra alerta y se ha ignorado"
                     settings.log("Cancelación antigua ignorada: la emergencia activa es distinta")
@@ -80,6 +86,7 @@ class PanicService : Service() {
                     BleScanner(context).stop()
                     IdleWatchdog.cancel(context)
                     runCatching { context.getSystemService(NotificationManager::class.java)?.cancel(PROBLEM_NOTIFICATION_ID) }
+                    if(wasMonitoring) runCatching { com.julian.panicbutton.guardian.GuardianNotifier.onDisarmed(context) }
                 }
                 if(cancelled || action==DISARM || (action==CANCEL && instance?.simulating==true)) {
                     instance?.releaseSearch(); instance?.cascade?.stopDialing(AlertStore(context).load())
@@ -94,6 +101,16 @@ class PanicService : Service() {
                 }
                 if(action==DISARM || !settings.monitoringEnabled) context.stopService(Intent(context,PanicService::class.java)) else wake(context)
             }.onFailure { issue(context,"No se pudo registrar el cambio. Revisa la alerta") }
+        }
+        /** Best effort, once per cancellation: only contacts that already had an SMS submitted. */
+        private fun notifyCancellation(context:Context,a:AlertRecord) {
+            val settings=SettingsStore(context)
+            if(!settings.cancelNoticeEnabled) return
+            val recipients=a.contacts.filter { c -> a.sms.any { it.phone==c.phone && it.attempts>0 } }
+            if(recipients.isEmpty()) return
+            val body=AlertMessage.cancelled(a.test,NoticeSms.localTime())
+            val sent=recipients.count { NoticeSms.send(context,it.phone,body).isSuccess }
+            settings.log("Aviso de cancelación solicitado a $sent de ${recipients.size} contacto${if(recipients.size==1) "" else "s"}")
         }
         fun wake(context:Context) {
             val service=instance
@@ -250,7 +267,13 @@ class PanicService : Service() {
                     current.trackingUntilAge=maxOf(current.trackingUntilAge, age+AlertPolicy.TRACKING_WINDOW_MS)
                     current.followUpStarted=false
                     current.plannedCallRounds += current.callRounds
-                    current.enqueue(AlertMessage.initial(source,current.test,current.emergencyText,true))
+                    // v1.2.0: a new press means help is still needed, so an earlier OK no longer stops calls.
+                    if(current.acknowledged) {
+                        settings.log("Nueva pulsación tras el OK de ${current.acknowledgedBy} · se reanudan las llamadas")
+                        current.clearAcknowledgement()
+                        if(current.callPhase=="ACKNOWLEDGED") current.callPhase="READY"
+                    }
+                    current.enqueue(AlertMessage.initial(source,current.test,current.emergencyText,true,current.ackHint))
                     current.locationDone=false
                     current.locationWaitingForAvailability=false
                     current.feedbackIssued=false
@@ -280,7 +303,9 @@ class PanicService : Service() {
                 testMode, settings.callsEnabled, settings.callRounds, SimSelection.sms(context),
                 runCatching { SimSelection.call(context)?.let { SimSelection.key(it) } }.getOrNull() ?: settings.callSim,
                 voiceEnabled=settings.voiceEnabled, emergencyText=settings.emergencyText,
-                callMaxMs=com.julian.panicbutton.telecom.CallLimitPolicy.limitMs(settings.callMaxMinutes)
+                callMaxMs=com.julian.panicbutton.telecom.CallLimitPolicy.limitMs(settings.callMaxMinutes),
+                // Only invite an OK reply when this phone can actually read it.
+                ackHint=settings.smsAckEnabled && ContextCompat.checkSelfPermission(context,Manifest.permission.RECEIVE_SMS)==PackageManager.PERMISSION_GRANTED
             )
             a.lastTriggerAge=0L
             a.latestSource=source
@@ -295,6 +320,7 @@ class PanicService : Service() {
     }
     private lateinit var store:SettingsStore
     private lateinit var cascade:CallCascade
+    private lateinit var autoAnswer:AutoAnswer
     private val handler=Handler(Looper.getMainLooper())
     private var collector:PreciseLocationCollector?=null
     private var collectorIntervalMs=0L
@@ -331,7 +357,7 @@ class PanicService : Service() {
     private var bluetoothReceiverRegistered=false
     private val tick=object:Runnable { override fun run() { step(); handler.postDelayed(this,1_000) } }
     override fun onCreate() {
-        super.onCreate(); store=SettingsStore(this); cascade=CallCascade(this); instance=this
+        super.onCreate(); store=SettingsStore(this); cascade=CallCascade(this); autoAnswer=AutoAnswer(this); instance=this
         ensureChannels(this)
         runCatching {
             val filter=android.content.IntentFilter(android.bluetooth.BluetoothAdapter.ACTION_STATE_CHANGED).apply { addAction(Intent.ACTION_USER_UNLOCKED) }
@@ -397,6 +423,7 @@ class PanicService : Service() {
                     store.log("Prueba pendiente cerrada antes de activar la vigilancia real")
                 }
                 SimSelection.pinDefaults(this)
+                if(!store.monitoringEnabled) runCatching { com.julian.panicbutton.guardian.GuardianNotifier.onArmed(this) }
                 if(!store.monitoringEnabled || store.monitoringStartedWall<=0L) {
                     store.monitoringStartedWall=System.currentTimeMillis()
                     store.monitoringStartedElapsed=SystemClock.elapsedRealtime()
@@ -572,6 +599,11 @@ class PanicService : Service() {
             advisory.add("Android puede limitar la recuperación por optimización de batería")
         if(!IdleWatchdog.exactAllowed(this))
             advisory.add("despertador exacto no permitido; en reposo el aviso de botón no detectado puede retrasarse")
+        // v1.2.0 enhancements: missing permission degrades them, never the basic SMS/call alert.
+        if(store.autoAnswerEnabled && !has(Manifest.permission.ANSWER_PHONE_CALLS))
+            advisory.add("falta permiso para contestar llamadas durante una alerta")
+        if(store.smsAckEnabled && !has(Manifest.permission.RECEIVE_SMS))
+            advisory.add("falta permiso para leer las respuestas OK de los contactos")
 
         val validContacts=store.contacts().filter { it.enabled }.mapNotNull { AlertMessage.normalizePhone(it.phone) }.distinct()
         if(validContacts.isEmpty()) critical.add("no hay destinatarios válidos y activos")
@@ -685,6 +717,9 @@ class PanicService : Service() {
                 issue(this,"Vigilancia comprometida: ${critical.take(3).joinToString(". ")}${if(critical.size>3) ". Revisa Configuración" else ""}")
             }
         }
+        // v1.2.0: a persistent critical problem is also reported by SMS to the responsible contact.
+        runCatching { com.julian.panicbutton.guardian.GuardianNotifier.onHealth(this,critical.sorted()) }
+            .onFailure { store.log("No se pudo evaluar el aviso al contacto responsable (${it.javaClass.simpleName})") }
     }
 
     private fun step() {
@@ -740,6 +775,7 @@ class PanicService : Service() {
         val journal=AlertStore(this)
         var a=journal.load()
         if(a==null) {
+            autoAnswer.tick(false)
             state(monitoringText())
             if(simulating && !store.monitoringEnabled) { simulating=false; stopSelf() }
             return
@@ -812,6 +848,8 @@ class PanicService : Service() {
                 store.locationStatus="La ventana de seguimiento de ubicación ya terminó"
             }
             if(searching) collectTick(a)
+            // Answer a call back before the cascade decides whether the line is free.
+            autoAnswer.tick(true)
             cascade.tick(a)
             journal.save(a)
             if(!a.escalationShown && age>120_000) {
@@ -821,6 +859,7 @@ class PanicService : Service() {
             val phaseText=if(a.automating(this)) "fase completa" else "seguimiento de ubicación"
             state("Alerta de ${a.latestSource} activa · $phaseText\n${a.callDetail}\n${smsSummary(a)}")
         } else {
+            autoAnswer.tick(false)
             releaseAutomationWake(); releaseSearch(); cascade.stopDialing(a)
             val result=when(a.status) {
                 "CANCELLED" -> "Alerta cancelada. Los SMS ya enviados no pueden retirarse"
