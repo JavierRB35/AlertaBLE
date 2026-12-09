@@ -51,7 +51,13 @@ class AlertRecord(
     var followUpStarted: Boolean = false,
     var plannedCallRounds: Int = callRounds,
     var latestSource: String = source,
-    var triggerHistory: MutableList<String> = mutableListOf()
+    var triggerHistory: MutableList<String> = mutableListOf(),
+    /** Per-call duration cap captured when the alert is created; 0 = no cap. */
+    val callMaxMs: Long = 0L,
+    /** A hang-up was already attempted for the current call token. */
+    var callHangupRequested: Boolean = false,
+    /** An incoming call rang while our call was open; never auto-hang-up this token. */
+    var callForeignSeen: Boolean = false
 ) {
     fun age(context: Context): Long = AlertPolicy.age(
         createdWall, createdElapsed, boot,
@@ -93,6 +99,8 @@ class AlertRecord(
         callToken = ""
         callPhase = "READY"
         callSinceAge = age + AlertPolicy.CALL_GAP_MS
+        callHangupRequested = false
+        callForeignSeen = false
     }
 
     companion object {
@@ -132,6 +140,7 @@ class AlertStore(context: Context) {
         put("lastLocationSentAge", a.lastLocationSentAge)
         put("callIndex", a.callIndex); put("callPhase", a.callPhase); put("callSince", a.callSinceAge)
         put("callToken", a.callToken); put("callDetail", a.callDetail); put("escalation", a.escalationShown)
+        put("callMaxMs", a.callMaxMs); put("callHangupRequested", a.callHangupRequested); put("callForeignSeen", a.callForeignSeen)
         put("voiceEnabled", a.voiceEnabled); put("emergencyText", a.emergencyText)
         put("feedbackIssued", a.feedbackIssued); put("initialQueued", a.initialQueued); put("retriggered", a.retriggered)
         put("retriggerCount", a.retriggerCount); put("lastTriggerAge", a.lastTriggerAge)
@@ -168,8 +177,12 @@ class AlertStore(context: Context) {
             callAccount = o.optString("callAccount"),
             voiceEnabled = o.optBoolean("voiceEnabled", true),
             emergencyText = o.optString("emergencyText"),
-            retriggered = o.optBoolean("retriggered", false)
+            retriggered = o.optBoolean("retriggered", false),
+            // Alerts persisted by v1.1.9 or earlier had no cap: keep that behaviour on upgrade.
+            callMaxMs = o.optLong("callMaxMs", 0L).coerceAtLeast(0L)
         )
+        a.callHangupRequested = o.optBoolean("callHangupRequested", false)
+        a.callForeignSeen = o.optBoolean("callForeignSeen", false)
         a.status = o.optString("status", "OPEN")
         if (a.status == "ACKNOWLEDGED") a.status = "CANCELLED" // Migration from the old SMS-acknowledgement model.
         a.locationMessages = o.optInt("locationMessages"); a.locationDone = o.optBoolean("locationDone")

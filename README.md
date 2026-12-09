@@ -1,4 +1,4 @@
-# AlertaBLE v1.1.9
+# AlertaBLE v1.2.0
 
 Primera versión estable para uso personal de **Alerta BLE** sobre el entorno AndroidIDE-Rv2 validado del proyecto.
 
@@ -34,8 +34,17 @@ Para cada Shelly nuevo conviene ejecutar una vez **Comprobar baliza + buzzer She
 ## Verificación de versión del APK
 
 - `build-on-phone.sh` elimina `app/build` antes de compilar para impedir que se reutilicen artefactos antiguos.
-- Tras compilar, usa el AAPT2 de AndroidIDE para leer el APK real y exige `versionCode 119` y `versionName 1.1.9`.
+- Tras compilar, usa el AAPT2 de AndroidIDE para leer el APK real y exige `versionCode 120` y `versionName 1.2.0`.
 - Si el APK no contiene exactamente esos metadatos, el script termina con error y **no lo copia a Descargas**.
+
+## Novedades v1.2.0 — duración máxima de cada llamada
+
+- Un buzón de voz y una persona que contesta son, para Android, la misma llamada conectada. Un buzón, contestador o desvío largo podía mantener la línea ocupada y retrasar la llamada al siguiente contacto, consumir la fase completa de 30 min y retrasar los reintentos de SMS que esperan a que la línea quede libre.
+- Nuevo ajuste en Configuración: **duración máxima de cada llamada** (sin límite, 3, 5, 8 o 12 min; por defecto **5 min**). Al alcanzarla, AlertaBLE cuelga **su propia llamada de alerta** y continúa con el siguiente contacto.
+- Solo se intenta colgar **una vez** por llamada, nunca mientras el teléfono está sonando y **nunca** si durante la llamada ha entrado otra (podría ser un contacto devolviendo la llamada).
+- El valor se fija al crear la alerta; las alertas guardadas por versiones anteriores conservan el comportamiento sin límite.
+- Requiere el permiso **Colgar llamadas** (`ANSWER_PHONE_CALLS`). Sin él, o si Android rechaza colgar, la secuencia espera como antes y queda registrado; la salud de vigilancia lo muestra como aviso no crítico.
+- Contrapartida: una persona que siga hablando al llegar al límite también quedaría cortada. Ya ha recibido el SMS con la ubicación.
 
 ## Novedades v1.1.9 — vigilancia que no se congela en reposo
 
@@ -183,14 +192,14 @@ sh build-on-phone.sh
 APK esperado:
 
 ```text
-/storage/emulated/0/Download/AlertaBLE_v1.1.9.apk
+/storage/emulated/0/Download/AlertaBLE_v1.2.0.apk
 ```
 
 El script usa deliberadamente `sh ./gradlew`, `JAVA_OPTS=-Xmx768m`, `--no-daemon`, `--max-workers=1` y el AAPT2 de AndroidIDE.
 
 ## Nota sobre firma
 
-El flujo `build-on-phone.sh` genera el APK `debug` habitual para mantener compatibilidad con las instalaciones anteriores realizadas en el teléfono. Esta es la **release funcional v1.1.9 para instalación directa**. Para publicar en Google Play será necesario crear y custodiar una clave de firma de publicación y generar el artefacto firmado correspondiente.
+El flujo `build-on-phone.sh` genera el APK `debug` habitual para mantener compatibilidad con las instalaciones anteriores realizadas en el teléfono. Esta es la **release funcional v1.2.0 para instalación directa**. Para publicar en Google Play será necesario crear y custodiar una clave de firma de publicación y generar el artefacto firmado correspondiente.
 
 ## v1.1.6 — alta de contactos y números de origen
 

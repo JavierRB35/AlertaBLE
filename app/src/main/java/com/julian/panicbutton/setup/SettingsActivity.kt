@@ -61,6 +61,8 @@ class SettingsActivity:AppCompatActivity() {
         })
         roundsSummary=text("",14f); content.addView(roundsSummary)
         content.addView(button("Configurar número de rondas") { chooseCallRounds() })
+        content.addView(button("Configurar duración máxima de cada llamada") { chooseCallLimit() })
+        content.addView(text("Si salta un buzón o un contestador, la llamada se cuelga al llegar a ese tiempo y se pasa al siguiente contacto. Una persona que siga hablando también quedaría cortada; ya ha recibido el SMS con la ubicación.",13f))
 
         content.addView(text("Identidad de origen para los contactos",18f,true))
         originSummary=text("",14f); content.addView(originSummary)
@@ -69,8 +71,8 @@ class SettingsActivity:AppCompatActivity() {
         content.addView(text("SMS de alta: máximo ${WelcomeSmsPolicy.MAX_ATTEMPTS} solicitudes automáticas por contacto. Si se agotan, queda bloqueado hasta que tú autorices un nuevo ciclo.",13f))
         content.addView(button("Reintentar SMS de alta bloqueado") { retryBlockedWelcomeSms() })
 
-        content.addView(text("Cada ronda llama a todos los contactos activos en el orden configurado. Un buzón y una persona atendiendo no se pueden distinguir con fiabilidad; por eso la ronda continúa cuando la llamada termina.",13f))
-        content.addView(text("Las llamadas se abren con la aplicación Teléfono habitual de Android/Samsung. Alerta BLE no necesita ser el teléfono predeterminado, no contesta llamadas entrantes y no cuelga conversaciones automáticamente.",14f))
+        content.addView(text("Cada ronda llama a todos los contactos activos en el orden configurado. Un buzón y una persona atendiendo no se pueden distinguir; por eso la ronda continúa cuando la llamada termina o cuando alcanza la duración máxima configurada.",13f))
+        content.addView(text("Las llamadas se abren con la aplicación Teléfono habitual de Android/Samsung. Alerta BLE no necesita ser el teléfono predeterminado y no contesta llamadas entrantes. Solo cuelga su propia llamada de alerta al alcanzar la duración máxima, y nunca si ha entrado otra llamada mientras tanto.",14f))
 
         content.addView(SwitchMaterial(this).apply {
             text="Confirmación hablada al recibir la alerta"; isChecked=store.voiceEnabled; isEnabled=!store.monitoringEnabled
@@ -115,6 +117,19 @@ class SettingsActivity:AppCompatActivity() {
             .setSingleChoiceItems(options,store.callRounds-1) { dialog,which->
                 store.callRounds=which+1; store.smsConsent=false; render(); dialog.dismiss()
             }.setNegativeButton("Cancelar",null).show()
+    }
+
+    private fun chooseCallLimit() {
+        if(store.monitoringEnabled) { Toast.makeText(this,"Desactiva la vigilancia antes de cambiar la duración de las llamadas",Toast.LENGTH_LONG).show(); return }
+        val values=com.julian.panicbutton.telecom.CallLimitPolicy.OPTIONS_MINUTES
+        val labels=values.map { com.julian.panicbutton.telecom.CallLimitPolicy.label(it).replaceFirstChar { c-> c.uppercase() } }.toTypedArray()
+        AlertDialog.Builder(this).setTitle("Duración máxima de cada llamada")
+            .setSingleChoiceItems(labels,values.indexOf(store.callMaxMinutes)) { dialog,which->
+                store.callMaxMinutes=values[which]; store.smsConsent=false; render(); dialog.dismiss()
+                if(values[which]>0 && Build.VERSION.SDK_INT>=28 && !SetupChecks.has(this,Manifest.permission.ANSWER_PHONE_CALLS)) act("hangup")
+            }
+            .setNegativeButton("Cancelar",null)
+            .show()
     }
 
     private fun editOriginIdentity() {
@@ -166,7 +181,7 @@ class SettingsActivity:AppCompatActivity() {
     private fun render() {
         if(!::list.isInitialized) return
         triggerSummary.text="Activas: "+store.triggerEvents.sorted().joinToString(" · ") { PanicGesture.eventName(it) }
-        roundsSummary.text="Rondas configuradas: ${store.callRounds}${if(!store.callsEnabled) " · llamadas desactivadas" else ""}"
+        roundsSummary.text="Rondas configuradas: ${store.callRounds} · duración máxima por llamada: ${com.julian.panicbutton.telecom.CallLimitPolicy.label(store.callMaxMinutes)}${if(!store.callsEnabled) " · llamadas desactivadas" else ""}"
         val smsOrigin=AlertMessage.normalizePhone(store.smsOriginPhone)
         val callOrigin=AlertMessage.normalizePhone(store.callOriginPhone)
         originSummary.text=buildString {
@@ -215,6 +230,7 @@ class SettingsActivity:AppCompatActivity() {
             "sms" -> permissions(Manifest.permission.SEND_SMS)
             "phone_state" -> permissions(Manifest.permission.READ_PHONE_STATE)
             "call" -> permissions(Manifest.permission.CALL_PHONE)
+            "hangup" -> if(Build.VERSION.SDK_INT>=28) permissions(Manifest.permission.ANSWER_PHONE_CALLS)
             "notifications" -> if(Build.VERSION.SDK_INT>=33 && !SetupChecks.has(this,Manifest.permission.POST_NOTIFICATIONS)) permissions(Manifest.permission.POST_NOTIFICATIONS)
                 else launch(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE,packageName))
             "battery" -> {

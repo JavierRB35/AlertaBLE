@@ -301,6 +301,13 @@ class SettingsStore(private val context: Context) {
         get() = prefs.getInt("call_rounds_v5", 2).coerceIn(1, 5)
         set(value) { check(prefs.edit().putInt("call_rounds_v5", value.coerceIn(1, 5)).commit()) { "No se pudieron guardar las rondas" } }
 
+    /** Per-call duration cap in minutes; 0 = no cap. See CallLimitPolicy. */
+    var callMaxMinutes: Int
+        get() = com.julian.panicbutton.telecom.CallLimitPolicy.normalize(
+            prefs.getInt("call_max_minutes_v1", com.julian.panicbutton.telecom.CallLimitPolicy.DEFAULT_MINUTES))
+        set(value) { check(prefs.edit().putInt("call_max_minutes_v1",
+            com.julian.panicbutton.telecom.CallLimitPolicy.normalize(value)).commit()) { "No se pudo guardar la duración máxima de llamada" } }
+
     var triggerEvents: Set<Int>
         get() {
             val stored = prefs.getStringSet("trigger_events_v5", null)

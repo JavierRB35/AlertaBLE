@@ -279,7 +279,8 @@ class PanicService : Service() {
                 System.currentTimeMillis(), SystemClock.elapsedRealtime(), AlertRecord.bootCount(context), contacts,
                 testMode, settings.callsEnabled, settings.callRounds, SimSelection.sms(context),
                 runCatching { SimSelection.call(context)?.let { SimSelection.key(it) } }.getOrNull() ?: settings.callSim,
-                voiceEnabled=settings.voiceEnabled, emergencyText=settings.emergencyText
+                voiceEnabled=settings.voiceEnabled, emergencyText=settings.emergencyText,
+                callMaxMs=com.julian.panicbutton.telecom.CallLimitPolicy.limitMs(settings.callMaxMinutes)
             )
             a.lastTriggerAge=0L
             a.latestSource=source
@@ -555,6 +556,8 @@ class PanicService : Service() {
         if(!has(Manifest.permission.SEND_SMS)) critical.add("falta permiso para SMS")
         if(!has(Manifest.permission.READ_PHONE_STATE)) critical.add("falta permiso de estado del teléfono/SIM")
         if(store.callsEnabled && !has(Manifest.permission.CALL_PHONE)) critical.add("falta permiso para llamadas")
+        if(store.callsEnabled && store.callMaxMinutes>0 && Build.VERSION.SDK_INT>=28 && !has(Manifest.permission.ANSWER_PHONE_CALLS))
+            advisory.add("sin permiso para colgar llamadas largas; un buzón puede retrasar la llamada al siguiente contacto")
         if(!has(Manifest.permission.ACCESS_FINE_LOCATION)) critical.add("falta ubicación precisa")
         if(Build.VERSION.SDK_INT>=29 && !has(Manifest.permission.ACCESS_BACKGROUND_LOCATION)) critical.add("falta ubicación en segundo plano")
         val locationEnabled=runCatching {

@@ -25,7 +25,8 @@ import java.util.UUID
  * Android's normal Phone app remains responsible for the call UI, answering and hanging up.
  * Alerta BLE requests each call, waits until the line is free again, then continues with the next
  * contact. A voicemail and a person answering are intentionally treated the same because Android
- * does not expose that distinction reliably without the dialer role.
+ * does not expose that distinction reliably without the dialer role. Since v1.2.0 a configurable
+ * per-call cap (see [enforceCallLimit]) keeps a long voicemail from stalling the whole cascade.
  */
 class CallCascade(private val context: Context) {
     companion object {
@@ -157,6 +158,7 @@ class CallCascade(private val context: Context) {
                 "IN_CALL" -> when (inCall) {
                     true -> {
                         a.callDetail = "Llamada en curso. La secuencia espera a que termine"
+                        enforceCallLimit(a, telecom, age, journal)
                         return
                     }
                     false -> {
@@ -247,6 +249,8 @@ class CallCascade(private val context: Context) {
         a.callToken = UUID.randomUUID().toString()
         a.callPhase = "REQUESTED"
         a.callSinceAge = age
+        a.callHangupRequested = false
+        a.callForeignSeen = false
         a.callDetail = "Llamando a ${contact.name} · ronda $round/${a.plannedCallRounds}"
         journal.save(a)
 
@@ -266,7 +270,61 @@ class CallCascade(private val context: Context) {
         }
     }
 
-    /** Deliberately does not hang up; Android's Phone app owns the live call. */
+    /**
+     * Per-call duration cap. A voicemail and a person are both a connected call, so a long
+     * voicemail/answering machine/forwarding could hold the line and stall the cascade.
+     *
+     * Safety rules (CallLimitPolicy):
+     * - only OUR call (phase IN_CALL of the current token) and only once per call;
+     * - never while the phone is ringing (endCall would reject an incoming call);
+     * - once an incoming call has rung during our call, never hang up that token: the live call
+     *   may be a contact calling back.
+     * If Android refuses, the cascade simply keeps waiting as in v1.1.9.
+     */
+    @SuppressLint("MissingPermission")
+    private fun enforceCallLimit(a: AlertRecord, telecom: TelecomManager, age: Long, journal: AlertStore) {
+        if (a.callMaxMs <= 0L || a.callHangupRequested) return
+        val state = callState()
+        if (state == TelephonyManager.CALL_STATE_RINGING && !a.callForeignSeen) {
+            a.callForeignSeen = true
+            journal.save(a)
+            SettingsStore(context).log("Llamada entrante durante la llamada de alerta: no se colgará automáticamente esta llamada")
+            return
+        }
+        val callAge = age - a.callSinceAge
+        if (!CallLimitPolicy.shouldHangUp(a.callMaxMs, callAge, a.callHangupRequested, a.callForeignSeen,
+                state == TelephonyManager.CALL_STATE_OFFHOOK)) return
+
+        val name = a.contacts.getOrNull(a.currentContactIndex())?.name ?: "el contacto"
+        val minutes = a.callMaxMs / 60_000L
+        a.callHangupRequested = true
+        val ended = if (android.os.Build.VERSION.SDK_INT >= 28 &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.ANSWER_PHONE_CALLS) == PackageManager.PERMISSION_GRANTED) {
+            @Suppress("DEPRECATION")
+            runCatching { telecom.endCall() }.getOrDefault(false)
+        } else false
+        val store = SettingsStore(context)
+        if (ended) {
+            a.callDetail = "La llamada a $name superó $minutes min (posible buzón). Se cuelga para continuar con el siguiente contacto"
+            store.log("Llamada a $name colgada al superar $minutes min; la secuencia continúa")
+        } else {
+            a.callDetail = "La llamada a $name supera $minutes min, pero Android no permitió colgarla. Se espera a que termine"
+            store.log("No se pudo colgar la llamada a $name tras $minutes min (permiso o Android); se espera a que termine")
+        }
+        journal.save(a)
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun callState(): Int? {
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.READ_PHONE_STATE) != PackageManager.PERMISSION_GRANTED)
+            return null
+        return runCatching {
+            @Suppress("DEPRECATION")
+            context.getSystemService(TelephonyManager::class.java)?.callState
+        }.getOrNull()
+    }
+
+    /** Does not hang up when the alert stops; Android's Phone app owns the live call. */
     fun stopDialing(record: AlertRecord? = null) {
         val a = record ?: AlertStore(context).load() ?: return
         if (a.callToken.isNotEmpty()) {

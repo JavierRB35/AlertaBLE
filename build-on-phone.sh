@@ -1,9 +1,9 @@
 #!/bin/sh
 set -e
 
-APP_NAME="AlertaBLE_v1.1.9"
-EXPECTED_VERSION="1.1.9"
-EXPECTED_CODE="119"
+APP_NAME="AlertaBLE_v1.2.0"
+EXPECTED_VERSION="1.2.0"
+EXPECTED_CODE="120"
 
 cd "$(dirname "$0")"
 

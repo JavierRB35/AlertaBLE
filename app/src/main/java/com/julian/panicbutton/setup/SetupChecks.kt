@@ -96,6 +96,8 @@ object SetupChecks {
         rows.add(SetupCheck("network","Red móvil",when { airplane->false; service==null->null; else->service==android.telephony.ServiceState.STATE_IN_SERVICE },
             when { airplane->"Modo avión activado"; service==null->"Cobertura no comprobable todavía. Haz una prueba real"; service==android.telephony.ServiceState.STATE_IN_SERVICE->"La SIM informa de servicio. No garantiza la entrega de SMS"; else->"Sin servicio móvil normal" },"network","Abrir red móvil"))
         permission("call","Realizar llamadas",Manifest.permission.CALL_PHONE,s.callsEnabled)
+        if(Build.VERSION.SDK_INT>=28) permission("hangup","Colgar llamadas de alerta que superen la duración máxima",
+            Manifest.permission.ANSWER_PHONE_CALLS,s.callsEnabled && s.callMaxMinutes>0)
         rows.add(SetupCheck("system_phone","Aplicación Teléfono habitual",null,
             if(!s.callsEnabled) "Llamadas desactivadas" else "Android/Samsung gestiona la pantalla, respuesta y finalización. Alerta BLE realizará ${s.callRounds} ronda${if(s.callRounds==1) "" else "s"} y no necesita ser la aplicación Teléfono predeterminada"))
         val canCheckCallSim=has(c,Manifest.permission.READ_PHONE_STATE)
