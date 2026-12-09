@@ -1,4 +1,4 @@
-# AlertaBLE v1.5.0
+# AlertaBLE v1.5.1
 
 Primera versión estable para uso personal de **Alerta BLE** sobre el entorno AndroidIDE-Rv2 validado del proyecto.
 
@@ -36,6 +36,10 @@ Para cada Shelly nuevo conviene ejecutar una vez **Comprobar baliza + buzzer She
 - `build-on-phone.sh` elimina `app/build` antes de compilar para impedir que se reutilicen artefactos antiguos.
 - Tras compilar, usa el AAPT2 de AndroidIDE para leer el APK real y exige `versionCode 120` y `versionName 1.2.0`.
 - Si el APK no contiene exactamente esos metadatos, el script termina con error y **no lo copia a Descargas**.
+
+## Novedades v1.5.1 — primera actualización por el canal oficial
+
+- Versión de prueba del actualizador: no cambia ningún comportamiento. Sirve para comprobar en el móvil el aviso, la descarga verificada y la instalación encima de la 1.5.0 conservando contactos, botones y ajustes.
 
 ## Novedades v1.5.0 — nuevo aspecto, más claro y sencillo
 
