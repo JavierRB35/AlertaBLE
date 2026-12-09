@@ -262,6 +262,14 @@ class SettingsStore(private val context: Context) {
         get() = prefs.getBoolean("monitoring_v3", false)
         set(value) { check(prefs.edit().putBoolean("monitoring_v3", value).commit()) }
 
+    /** v1.3.1: wall time of the last full PRUEBA started from this phone; 0 = none recorded. */
+    var lastFullTestWall: Long
+        get() = prefs.getLong("last_full_test_wall_v1", 0L)
+        set(value) { prefs.edit().putLong("last_full_test_wall_v1", value).apply() }
+    /** v1.3.1: when the reminder started counting (first health check after install/upgrade). */
+    var testReminderBaselineWall: Long
+        get() = prefs.getLong("test_reminder_baseline_wall_v1", 0L)
+        set(value) { prefs.edit().putLong("test_reminder_baseline_wall_v1", value).apply() }
     var monitoringStartedWall: Long
         get() = prefs.getLong("monitoring_started_wall_v6", 0L)
         set(value) { prefs.edit().putLong("monitoring_started_wall_v6", value).apply() }

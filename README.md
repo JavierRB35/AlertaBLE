@@ -1,4 +1,4 @@
-# AlertaBLE v1.3.0
+# AlertaBLE v1.3.1
 
 Primera versión estable para uso personal de **Alerta BLE** sobre el entorno AndroidIDE-Rv2 validado del proyecto.
 
@@ -36,6 +36,11 @@ Para cada Shelly nuevo conviene ejecutar una vez **Comprobar baliza + buzzer She
 - `build-on-phone.sh` elimina `app/build` antes de compilar para impedir que se reutilicen artefactos antiguos.
 - Tras compilar, usa el AAPT2 de AndroidIDE para leer el APK real y exige `versionCode 120` y `versionName 1.2.0`.
 - Si el APK no contiene exactamente esos metadatos, el script termina con error y **no lo copia a Descargas**.
+
+## Novedades v1.3.1 — recordatorio mensual de PRUEBA y menor consumo en reposo
+
+- Si pasan **30 días** sin una PRUEBA completa, aparece un aviso no crítico para hacer una. Es la única forma de detectar fallos fuera del móvil (números cambiados, SIM sin saldo, operador).
+- Sin alerta activa, el bucle del servicio se ejecuta cada 5 s en lugar de cada segundo. La detección del botón no cambia. Detalle en `RELEASE_v1.3.1.md`.
 
 ## Novedades v1.3.0 — mejoras funcionales para una persona mayor
 

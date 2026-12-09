@@ -47,6 +47,10 @@ class PanicService : Service() {
         private const val BLE_PROACTIVE_REFRESH_MS = 10 * 60_000L
         private const val HEALTH_CHECK_INTERVAL_MS = 30_000L
         private const val STATUS_HEALTH_FRESH_MS = 75_000L
+        /** v1.3.1: loop period with no active alert. BLE detection never depends on this loop:
+         *  a press starts the service with RESTORE/TRIGGER, which runs a step immediately. */
+        const val IDLE_TICK_MS = 5_000L
+        const val ACTIVE_TICK_MS = 1_000L
         private var instance:PanicService?=null
         private var lastWakeAttempt = -30_001L
         val running get()=instance!=null
@@ -355,7 +359,8 @@ class PanicService : Service() {
     private var lastHealthCheck=-(HEALTH_CHECK_INTERVAL_MS+1L)
     private val bluetoothReceiver=RecoveryReceiver()
     private var bluetoothReceiverRegistered=false
-    private val tick=object:Runnable { override fun run() { step(); handler.postDelayed(this,1_000) } }
+    private var idleTick=false
+    private val tick=object:Runnable { override fun run() { step(); handler.postDelayed(this,if(idleTick) IDLE_TICK_MS else ACTIVE_TICK_MS) } }
     override fun onCreate() {
         super.onCreate(); store=SettingsStore(this); cascade=CallCascade(this); autoAnswer=AutoAnswer(this); instance=this
         ensureChannels(this)
@@ -441,6 +446,7 @@ class PanicService : Service() {
                     if(a!=null) {
                         simulating=true
                         SmsSender(this).dispatch(a)
+                        store.lastFullTestWall=System.currentTimeMillis()
                         store.log("PRUEBA completa iniciada por $source · SMS, ubicación y llamadas reales con etiqueta PRUEBA")
                     }
                 }
@@ -698,6 +704,13 @@ class PanicService : Service() {
         if(phoneBattery!=null && phoneBattery in 0..15) critical.add("batería crítica del móvil al $phoneBattery%")
         else if(phoneBattery!=null && phoneBattery in 16..25) advisory.add("batería baja del móvil al $phoneBattery%")
 
+        // v1.3.1: only a real PRUEBA reveals failures outside the phone (changed numbers, SIM credit, carrier).
+        if(store.testReminderBaselineWall<=0L) store.testReminderBaselineWall=nowWall
+        TestReminderPolicy.daysSince(store.lastFullTestWall,store.testReminderBaselineWall,nowWall)?.let { days ->
+            advisory.add(if(store.lastFullTestWall>0L) "hace $days días de la última PRUEBA completa; haz una para comprobar SMS y llamadas"
+                else "aún no consta ninguna PRUEBA completa; haz una para comprobar SMS y llamadas")
+        }
+
         val signature=critical.sorted().joinToString("|")
         val advisorySignature=advisory.sorted().joinToString("|")
         val previous=if(previousCheckedBoot==currentBoot) store.healthIssueSignature else ""
@@ -726,6 +739,7 @@ class PanicService : Service() {
         runCatching { doStep() }.onFailure { issue(this,"Error durante la alerta (${it.javaClass.simpleName}). Revisa el teléfono") }
     }
     private fun doStep() {
+        idleTick=false
         if(store.monitoringEnabled) {
             val now=SystemClock.elapsedRealtime()
             val scanner=BleScanner(this)
@@ -775,6 +789,7 @@ class PanicService : Service() {
         val journal=AlertStore(this)
         var a=journal.load()
         if(a==null) {
+            idleTick=true
             autoAnswer.tick(false)
             state(monitoringText())
             if(simulating && !store.monitoringEnabled) { simulating=false; stopSelf() }
@@ -859,6 +874,7 @@ class PanicService : Service() {
             val phaseText=if(a.automating(this)) "fase completa" else "seguimiento de ubicación"
             state("Alerta de ${a.latestSource} activa · $phaseText\n${a.callDetail}\n${smsSummary(a)}")
         } else {
+            idleTick=true
             autoAnswer.tick(false)
             releaseAutomationWake(); releaseSearch(); cascade.stopDialing(a)
             val result=when(a.status) {
