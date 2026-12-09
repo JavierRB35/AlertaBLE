@@ -277,7 +277,7 @@ class PanicService : Service() {
                         current.clearAcknowledgement()
                         if(current.callPhase=="ACKNOWLEDGED") current.callPhase="READY"
                     }
-                    current.enqueue(AlertMessage.initial(source,current.test,current.emergencyText,true,current.ackHint))
+                    current.enqueue(AlertMessage.initial(source,current.test,current.emergencyText,true,current.ackHint,current.callbackPhone))
                     current.locationDone=false
                     current.locationWaitingForAvailability=false
                     current.feedbackIssued=false
@@ -309,7 +309,8 @@ class PanicService : Service() {
                 voiceEnabled=settings.voiceEnabled, emergencyText=settings.emergencyText,
                 callMaxMs=com.julian.panicbutton.telecom.CallLimitPolicy.limitMs(settings.callMaxMinutes),
                 // Only invite an OK reply when this phone can actually read it.
-                ackHint=settings.smsAckEnabled && ContextCompat.checkSelfPermission(context,Manifest.permission.RECEIVE_SMS)==PackageManager.PERMISSION_GRANTED
+                ackHint=settings.smsAckEnabled && ContextCompat.checkSelfPermission(context,Manifest.permission.RECEIVE_SMS)==PackageManager.PERMISSION_GRANTED,
+                callbackPhone=AlertMessage.callbackPhone(settings.callOriginPhone,settings.smsOriginPhone)
             )
             a.lastTriggerAge=0L
             a.latestSource=source
@@ -938,7 +939,7 @@ class PanicService : Service() {
         if(age>=a.trackingUntilAge) { a.locationDone=true; releaseSearch() }
     }
     private fun enqueueLocation(a:AlertRecord,fix:GeoFix,update:Boolean,age:Long) {
-        val body=AlertMessage.compose(fix,SystemClock.elapsedRealtime(),System.currentTimeMillis(),update,a.test,a.latestSource)
+        val body=AlertMessage.compose(fix,SystemClock.elapsedRealtime(),System.currentTimeMillis(),update,a.test,a.latestSource,a.callbackPhone)
         a.enqueue(body, trackingOnly=true); a.locationMessages++
         a.lastLocationLat=fix.latitude; a.lastLocationLon=fix.longitude
         a.lastLocationAccuracyM=fix.accuracyM; a.lastLocationSentAge=age

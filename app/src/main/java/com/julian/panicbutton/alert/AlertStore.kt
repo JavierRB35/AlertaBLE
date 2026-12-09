@@ -60,6 +60,8 @@ class AlertRecord(
     var callForeignSeen: Boolean = false,
     /** v1.3.0: the first SMS invited contacts to reply OK (only when replies can be read). */
     val ackHint: Boolean = false,
+    /** v1.5.2: number written in the SMS for contacts to call back; "" = "este telefono". */
+    val callbackPhone: String = "",
     /** v1.2.0: contact that replied OK. Non-empty stops new cascade calls; SMS/location continue. */
     var acknowledgedBy: String = "",
     var acknowledgedPhone: String = "",
@@ -103,7 +105,7 @@ class AlertRecord(
     fun prepareInitial() {
         if (initialQueued || status !in setOf("OPEN", "COUNTDOWN")) return
         status = "OPEN"
-        enqueue(AlertMessage.initial(source, test, emergencyText, retriggered, ackHint))
+        enqueue(AlertMessage.initial(source, test, emergencyText, retriggered, ackHint, callbackPhone))
         initialQueued = true
     }
 
@@ -163,7 +165,7 @@ class AlertStore(context: Context) {
         put("followUpStarted", a.followUpStarted); put("plannedCallRounds", a.plannedCallRounds)
         put("latestSource", a.latestSource)
         put("triggerHistory", JSONArray(a.triggerHistory.toList()))
-        put("ackHint", a.ackHint); put("acknowledgedBy", a.acknowledgedBy)
+        put("ackHint", a.ackHint); put("callbackPhone", a.callbackPhone); put("acknowledgedBy", a.acknowledgedBy)
         put("acknowledgedPhone", a.acknowledgedPhone); put("acknowledgedAge", a.acknowledgedAge)
         put("contacts", JSONArray().apply { a.contacts.forEach { put(JSONObject().put("name", it.name).put("phone", it.phone)) } })
         put("sms", JSONArray().apply { a.sms.forEach { j -> put(JSONObject().apply {
@@ -198,7 +200,9 @@ class AlertStore(context: Context) {
             // Alerts persisted by v1.1.9 or earlier had no cap: keep that behaviour on upgrade.
             callMaxMs = o.optLong("callMaxMs", 0L).coerceAtLeast(0L),
             // Journals written by v1.1.x have none of these keys: no OK hint, not acknowledged.
-            ackHint = o.optBoolean("ackHint", false)
+            ackHint = o.optBoolean("ackHint", false),
+            // Alerts saved before v1.5.2 have no number: keep the old "este telefono" wording.
+            callbackPhone = o.optString("callbackPhone", "")
         )
         a.callHangupRequested = o.optBoolean("callHangupRequested", false)
         a.callForeignSeen = o.optBoolean("callForeignSeen", false)

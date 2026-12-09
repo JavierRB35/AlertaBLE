@@ -1,4 +1,4 @@
-# AlertaBLE v1.5.1
+# AlertaBLE v1.5.2
 
 Primera versión estable para uso personal de **Alerta BLE** sobre el entorno AndroidIDE-Rv2 validado del proyecto.
 
@@ -36,6 +36,12 @@ Para cada Shelly nuevo conviene ejecutar una vez **Comprobar baliza + buzzer She
 - `build-on-phone.sh` elimina `app/build` antes de compilar para impedir que se reutilicen artefactos antiguos.
 - Tras compilar, usa el AAPT2 de AndroidIDE para leer el APK real y exige `versionCode 120` y `versionName 1.2.0`.
 - Si el APK no contiene exactamente esos metadatos, el script termina con error y **no lo copia a Descargas**.
+
+## Novedades v1.5.2 — el SMS de alerta dice a qué número llamar
+
+- Antes el SMS decía «Llama a este telefono» sin el número. Ahora escribe el número configurado en **Configuración → Identidad de origen**: «Llama al +34…; si comunica, insiste.» (primero el de llamadas; si falta, el de SMS).
+- También en los SMS de ubicación. Sin un número válido configurado se mantiene el texto anterior.
+- El número se fija al crear la alerta; las alertas guardadas por versiones anteriores siguen con el texto antiguo.
 
 ## Novedades v1.5.1 — primera actualización por el canal oficial
 

@@ -15,7 +15,22 @@ object AlertMessage {
      * v1.2.0: the phone may be busy calling other contacts, so the text asks to insist. The OK hint
      * is only added when SMS replies can really be read (permission + setting at alert creation).
      */
-    fun initial(source: String, test: Boolean, custom: String = "", retriggered: Boolean = false, ackHint: Boolean = false): String {
+    /**
+     * v1.5.2: the SMS said "call this phone" without the number. Contacts may read it on another
+     * device, have it forwarded, or the calls may leave from another SIM, so the configured
+     * number is written explicitly. Without one, the old wording (the sender's number) is kept.
+     */
+    fun callLine(callbackPhone: String): String {
+        val phone = normalizePhone(callbackPhone)
+        return if (phone != null) "Llama al $phone" else "Llama a este telefono"
+    }
+
+    /** Number contacts should call back: the configured call origin, else the SMS origin. */
+    fun callbackPhone(callOrigin: String, smsOrigin: String): String =
+        normalizePhone(callOrigin) ?: normalizePhone(smsOrigin) ?: ""
+
+    fun initial(source: String, test: Boolean, custom: String = "", retriggered: Boolean = false, ackHint: Boolean = false,
+                callbackPhone: String = ""): String {
         val title = when {
             test && retriggered -> "PRUEBA REITERADA Alerta BLE. No es emergencia."
             test -> "PRUEBA Alerta BLE. No es emergencia."
@@ -25,7 +40,7 @@ object AlertMessage {
         val origin = sourceText(source).let { if (it.isEmpty()) "" else " Origen: $it." }
         val extra = custom.trim().take(160).replace(Regex("[\\r\\n\\t]+"), " ").let { if (it.isEmpty()) "" else " $it" }
         val reply = if (ackHint) " Si te encargas, responde OK a este SMS." else ""
-        return "$title$origin$extra Buscando ubicacion. Llama a este telefono; si comunica, insiste.$reply"
+        return "$title$origin$extra Buscando ubicacion. ${callLine(callbackPhone)}; si comunica, insiste.$reply"
     }
 
     /** Sent to contacts that already received something when the alert is cancelled on the phone. */
@@ -40,7 +55,8 @@ object AlertMessage {
         return "$title $who ha respondido OK y se encarga. Se detienen las llamadas automaticas; la ubicacion se seguira enviando."
     }
 
-    fun compose(fix: GeoFix?, nowElapsed: Long, nowWall: Long, update: Boolean, test: Boolean, source: String = ""): String {
+    fun compose(fix: GeoFix?, nowElapsed: Long, nowWall: Long, update: Boolean, test: Boolean, source: String = "",
+                callbackPhone: String = ""): String {
         val title = if (test) "PRUEBA Alerta BLE. No es una emergencia." else "ALERTA. Necesito ayuda."
         val origin = sourceText(source).let { if (it.isEmpty()) "" else " Origen: $it." }
         val header = if (update) "$title$origin Ubicacion actualizada." else "$title$origin"
@@ -48,14 +64,14 @@ object AlertMessage {
             timeZone = TimeZone.getTimeZone("UTC")
         }
         if (fix == null || !LocationPolicy.valid(fix, nowElapsed, 0)) {
-            return "$header Sin ubicacion reciente disponible. Llama a este telefono. ${time.format(Date(nowWall))}"
+            return "$header Sin ubicacion reciente disponible. ${callLine(callbackPhone)}. ${time.format(Date(nowWall))}"
         }
         val coordinates = String.format(Locale.US, "%.6f,%.6f", fix.latitude, fix.longitude)
         val accuracy = ceil(fix.accuracyM.toDouble()).toInt()
         val age = (nowElapsed - fix.elapsedMs) / 1_000
         return "$header\nhttps://maps.google.com/?q=$coordinates\n" +
             "Radio estimado ${accuracy} m (68%, no garantia). Edad ${age}s. " +
-            "Medicion ${time.format(Date(fix.measuredAtMs))}. Llama a este telefono."
+            "Medicion ${time.format(Date(fix.measuredAtMs))}. ${callLine(callbackPhone)}."
     }
 
     fun normalizePhone(raw: String): String? {

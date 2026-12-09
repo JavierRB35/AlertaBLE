@@ -45,6 +45,25 @@ class AlertMessageTest {
         assertFalse(AlertMessage.initial("Botón",false,ackHint=false).contains("OK"))
         assertTrue(AlertMessage.initial("Botón",false,retriggered=true,ackHint=true).startsWith("ALERTA REITERADA"))
     }
+    @Test fun alertSmsWritesTheNumberToCallBack() {
+        val first=AlertMessage.initial("Botón",false,callbackPhone="+34 612 345 678")
+        assertTrue(first.contains("Llama al +34612345678; si comunica, insiste."))
+        assertFalse(first.contains("este telefono"))
+        val noFix=AlertMessage.compose(null,2000,1_000L,false,false,"Botón",callbackPhone="+34612345678")
+        assertTrue(noFix.contains("Llama al +34612345678."))
+        val withFix=AlertMessage.compose(fix,2000,fix.measuredAtMs,true,false,"Botón",callbackPhone="+34612345678")
+        assertTrue(withFix.endsWith("Llama al +34612345678."))
+    }
+    @Test fun withoutAValidNumberTheOldWordingIsKept() {
+        assertTrue(AlertMessage.initial("Botón",false).contains("Llama a este telefono; si comunica, insiste."))
+        assertTrue(AlertMessage.initial("Botón",false,callbackPhone="112").contains("Llama a este telefono"))
+        assertTrue(AlertMessage.compose(null,2000,1_000L,false,false).contains("Llama a este telefono."))
+    }
+    @Test fun callbackNumberPrefersTheCallOrigin() {
+        assertEquals("+34611111111", AlertMessage.callbackPhone("+34 611 111 111","+34622222222"))
+        assertEquals("+34622222222", AlertMessage.callbackPhone("","+34 622 222 222"))
+        assertEquals("", AlertMessage.callbackPhone("","abc"))
+    }
     @Test fun cancellationAndAcknowledgementNotices() {
         assertTrue(AlertMessage.cancelled(false,"21:05").contains("CANCELADO"))
         assertTrue(AlertMessage.cancelled(true,"21:05").startsWith("PRUEBA"))

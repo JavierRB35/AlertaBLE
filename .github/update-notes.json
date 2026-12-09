@@ -1,4 +1,4 @@
 {
-  "versionName": "1.5.1",
-  "notes": "Versión de prueba del sistema de actualizaciones. No cambia nada del funcionamiento: contactos, botones y ajustes se conservan y la vigilancia se reactiva sola tras instalar."
+  "versionName": "1.5.2",
+  "notes": "El SMS de alerta ahora indica el número al que hay que llamar («Llama al +34…»), tomado de Configuración, Identidad de origen. Si no hay número configurado, el texto sigue como antes."
 }

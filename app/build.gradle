@@ -12,8 +12,8 @@ android {
         applicationId "com.julian.panicbutton"
         minSdk 26
         targetSdk 34
-        versionCode 151
-        versionName "1.5.1"
+        versionCode 152
+        versionName "1.5.2"
     }
 
     // v1.4.0: official updates are signed ONLY in GitHub Actions with the AlertaBLE release key
