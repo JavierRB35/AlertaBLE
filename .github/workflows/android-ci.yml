@@ -7,6 +7,7 @@ on:
       - 'hardening/**'
       - 'feature/**'
       - 'fix/**'
+      - 'release/**'
   pull_request:
     branches:
       - main
@@ -67,3 +68,17 @@ jobs:
           echo "$BADGING"
           echo "$BADGING" | grep -F "versionCode='118'"
           echo "$BADGING" | grep -F "versionName='1.1.8'"
+
+      - name: Package flat source ZIP
+        shell: bash
+        run: |
+          git archive --format=zip --output="AlertaBLEv1_1_8.zip" HEAD
+          unzip -l "AlertaBLEv1_1_8.zip" | head -n 20
+
+      - name: Upload flat source ZIP
+        uses: actions/upload-artifact@v4
+        with:
+          name: AlertaBLEv1_1_8
+          path: AlertaBLEv1_1_8.zip
+          if-no-files-found: error
+          retention-days: 30
