@@ -106,6 +106,10 @@ class SettingsActivity:AppCompatActivity() {
 
         list=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL }; content.addView(list)
         content.addView(button("Ver todos los permisos declarados") { declaredPermissions() })
+
+        content.addView(text("Actualizaciones",18f,true))
+        content.addView(text("Versión instalada: ${com.julian.panicbutton.update.UpdateChecker.installedName(this)}. AlertaBLE consulta el canal oficial unas pocas veces al día y te avisa; nunca durante una alerta. Antes de instalar comprueba la firma, y Android te pide confirmación.",13f))
+        content.addView(button("Buscar actualizaciones") { com.julian.panicbutton.update.UpdateUi.checkNow(this) })
         ensureChannels()
     }
 

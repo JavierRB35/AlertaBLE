@@ -1,9 +1,9 @@
 #!/bin/sh
 set -e
 
-APP_NAME="AlertaBLE_v1.3.1"
-EXPECTED_VERSION="1.3.1"
-EXPECTED_CODE="131"
+APP_NAME="AlertaBLE_v1.4.0"
+EXPECTED_VERSION="1.4.0"
+EXPECTED_CODE="140"
 
 # v1.3.0 · Firma. Android solo instala la actualización ENCIMA de la app (conservando contactos,
 # botones y ajustes) si el certificado es el mismo que el de la versión instalada. Nunca

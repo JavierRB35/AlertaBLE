@@ -1,4 +1,4 @@
-# AlertaBLE v1.3.1
+# AlertaBLE v1.4.0
 
 Primera versión estable para uso personal de **Alerta BLE** sobre el entorno AndroidIDE-Rv2 validado del proyecto.
 
@@ -36,6 +36,15 @@ Para cada Shelly nuevo conviene ejecutar una vez **Comprobar baliza + buzzer She
 - `build-on-phone.sh` elimina `app/build` antes de compilar para impedir que se reutilicen artefactos antiguos.
 - Tras compilar, usa el AAPT2 de AndroidIDE para leer el APK real y exige `versionCode 120` y `versionName 1.2.0`.
 - Si el APK no contiene exactamente esos metadatos, el script termina con error y **no lo copia a Descargas**.
+
+## Novedades v1.4.0 — actualizaciones desde la propia app
+
+- Mismo modelo que Nexo Android. El código sigue **privado**; las APK firmadas y un `latest.json` se publican en el repositorio **público** `JavierRB35/alertable-updates`.
+- Cada cambio que llega a `main` con la CI en verde se compila y firma con **la misma clave del móvil**, se comprueba su huella y se publica solo si `versionCode` es mayor que el publicado (`.github/workflows/publish-updates.yml`). Las notas para el usuario están en `.github/update-notes.json`.
+- La app consulta el canal al abrirse (cada 30 min como máximo) y en segundo plano cada 6 h, aprovechando el despertador de vigilancia. Avisa con una notificación y un diálogo «Instalar actualización / Más tarde». También en Configuración → **Buscar actualizaciones**.
+- Antes de abrir el instalador de Android comprueba: enlace oficial exacto, huella SHA-256, tamaño, paquete, versión superior y **mismo certificado** que la app instalada. La instalación nunca es silenciosa.
+- **Nunca** comprueba ni instala durante una alerta. El permiso de Internet se usa solo para este canal.
+- Requisitos en GitHub (una sola vez): secretos `ALERTABLE_SIGNING_KEYSTORE_BASE64` y `ALERTABLE_UPDATE_PUBLISH_TOKEN`, y variable `ALERTABLE_CERT_SHA256`. Sin ellos, el flujo no publica nada.
 
 ## Novedades v1.3.1 — recordatorio mensual de PRUEBA y menor consumo en reposo
 
@@ -218,7 +227,7 @@ El script usa deliberadamente `sh ./gradlew`, `JAVA_OPTS=-Xmx768m`, `--no-daemon
 
 ## Nota sobre firma
 
-El flujo `build-on-phone.sh` genera el APK `debug` habitual para mantener compatibilidad con las instalaciones anteriores realizadas en el teléfono. Esta es la **release funcional v1.3.0 para instalación directa**.
+El flujo `build-on-phone.sh` genera el APK `debug` habitual para mantener compatibilidad con las instalaciones anteriores realizadas en el teléfono. Esta es la **release funcional v1.4.0 para instalación directa**.
 
 Desde v1.3.0, `build-on-phone.sh` compara la huella SHA-256 del certificado del APK con `EXPECTED_CERT_SHA256`. Rellénala una vez con la huella de la app instalada (`keytool -list -v -keystore ~/.android/debug.keystore -storepass android`). Si no coincide, el script falla y no copia el APK. **Nunca desinstales para resolver un conflicto de firma**: con `allowBackup=false` se perdería toda la configuración. Guarda una copia privada de `~/.android/debug.keystore` fuera del teléfono y nunca en el repositorio. Para publicar en Google Play será necesario crear y custodiar una clave de firma de publicación y generar el artefacto firmado correspondiente.
 

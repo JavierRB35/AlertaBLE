@@ -19,5 +19,10 @@ class IdleWatchdogReceiver : BroadcastReceiver() {
         // Schedule the next wake-up FIRST, so a failure below can never break the chain.
         IdleWatchdog.schedule(context)
         PanicService.idleWatchdog(context)
+        // v1.4.0: piggy-back a rare update check (every 6 h, skipped during an alert, own thread).
+        runCatching {
+            com.julian.panicbutton.update.UpdateChecker.checkIfDue(context,
+                com.julian.panicbutton.update.UpdatePolicy.BACKGROUND_INTERVAL_MS)
+        }
     }
 }

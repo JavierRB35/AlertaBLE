@@ -190,6 +190,10 @@ class MainActivity : AppCompatActivity() {
         handler.post(refresh)
         handler.postDelayed({ maybeOfferCompanionReinforcement() }, 900L)
         handler.postDelayed({ if (!isFinishing) requestEnhancementPermissionsOnce() }, 1_500L)
+        // v1.4.0: offer an official update (never during an active alert).
+        val fromUpdateNotification = intent.getBooleanExtra(com.julian.panicbutton.update.UpdateChecker.EXTRA_SHOW_UPDATE, false)
+        intent.removeExtra(com.julian.panicbutton.update.UpdateChecker.EXTRA_SHOW_UPDATE)
+        handler.postDelayed({ if (!isFinishing) com.julian.panicbutton.update.UpdateUi.maybeOffer(this, force = fromUpdateNotification) }, 2_500L)
         handleIntentAction(intent)
         val section = intent.getStringExtra("section")
         if (section != null) {

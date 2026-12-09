@@ -1,4 +1,4 @@
-"""Deep structural contract checks for Alerta BLE v1.3.1 release.
+"""Deep structural contract checks for Alerta BLE v1.4.0 release.
 
 This validates the source package and the agreed safety contracts. It is not a
 replacement for a full Android build or physical Samsung/SIM/Shelly tests.
@@ -28,8 +28,8 @@ settings = (root/'settings.gradle').read_text()
 props = (root/'gradle.properties').read_text()
 wrapper = (root/'gradle/wrapper/gradle-wrapper.properties').read_text()
 build_script = (root/'build-on-phone.sh').read_text()
-assert 'versionCode 131' in app_build
-assert 'versionName "1.3.1"' in app_build
+assert 'versionCode 140' in app_build
+assert 'versionName "1.4.0"' in app_build
 assert 'compileSdk 34' in app_build and 'targetSdk 34' in app_build
 assert "buildToolsVersion '34.0.4'" in app_build
 assert "androidx.core:core-ktx:1.13.1" in app_build
@@ -38,7 +38,7 @@ assert 'include(":app")' in settings
 assert 'org.gradle.jvmargs' not in props
 assert 'org.gradle.daemon=false' in props and 'org.gradle.workers.max=1' in props
 assert 'gradle-8.9-bin.zip' in wrapper
-assert 'APP_NAME="AlertaBLE_v1.3.1"' in build_script
+assert 'APP_NAME="AlertaBLE_v1.4.0"' in build_script
 assert 'JAVA_OPTS="-Xmx768m -XX:MaxMetaspaceSize=256m -Dfile.encoding=UTF-8"' in build_script
 assert 'sh ./gradlew assembleDebug' in build_script
 assert '--no-daemon' in build_script and '--max-workers=1' in build_script
@@ -78,7 +78,8 @@ assert 'AcknowledgementReceiver' not in manifest
 assert 'android.permission.CALL_PHONE' in manifest
 assert 'android.permission.READ_PHONE_STATE' in manifest
 assert 'android.permission.WAKE_LOCK' in manifest
-assert 'android.permission.INTERNET' not in manifest
+# v1.4.0: INTERNET exists ONLY for the official update channel (see validation/check-updates-v1.4.0.py).
+assert manifest.count('android.permission.INTERNET') == 1
 assert 'android.permission.RECORD_AUDIO' not in manifest
 assert 'android.permission.READ_CONTACTS' not in manifest
 assert 'android.permission.FOREGROUND_SERVICE_LOCATION' in manifest
@@ -398,7 +399,7 @@ with zipfile.ZipFile(root/'gradle/wrapper/gradle-wrapper.jar') as jar:
     assert 'org/gradle/wrapper/GradleWrapperMain.class' in jar.namelist()
 
 print(
-    f'OK: v1.3.1 structural contract passed: XML + {len(used)} ViewBinding refs, AndroidIDE stack, boot recovery, '
+    f'OK: v1.4.0 structural contract passed: XML + {len(used)} ViewBinding refs, AndroidIDE stack, boot recovery, '
     'multi-button policy, same-journal retrigger, modem-safe SMS recovery, call-outage preservation, bounded wake lock, recoverable location tracking, '
     'BTHome health telemetry, tiered quiet/critical/emergency notifications, screen retrigger separation and enforced green cancel/real-activation UI.'
 )

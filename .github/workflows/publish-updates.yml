@@ -1,0 +1,143 @@
+name: Publish signed update
+
+# v1.4.0: after "Android CI" succeeds on a push to main, build the APK signed with the SAME key
+# as the phone build (AndroidIDE debug keystore), verify it and publish it to the PUBLIC channel
+# JavierRB35/alertable-updates (APK in a Release + latest.json). The source repo stays private.
+# Nothing is published unless versionCode is higher than the one already in the channel.
+
+on:
+  workflow_run:
+    workflows: ["Android CI"]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-updates
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      PUBLIC: JavierRB35/alertable-updates
+      PKG: com.julian.panicbutton
+    steps:
+      - name: Checkout validated commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          fetch-depth: 0
+
+      - name: Preflight (setup, version, still HEAD of main)
+        id: pre
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.ALERTABLE_UPDATE_PUBLISH_TOKEN }}
+          KEYSTORE: ${{ secrets.ALERTABLE_SIGNING_KEYSTORE_BASE64 }}
+          CERT: ${{ vars.ALERTABLE_CERT_SHA256 }}
+        run: |
+          set -euo pipefail
+          skip() { echo "::notice::$1"; echo "go=false" >> "$GITHUB_OUTPUT"; exit 0; }
+          [ -n "$GH_TOKEN" ] && [ -n "$KEYSTORE" ] && [ -n "$CERT" ] || skip "Canal de actualizaciones sin configurar (faltan secretos o variable). No se publica."
+          git fetch -q origin main
+          [ "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)" ] || skip "Este commit ya no es el último de main. Lo publicará la siguiente ejecución."
+          NAME="$(sed -n 's/.*versionName "\([^"]*\)".*/\1/p' app/build.gradle | head -1)"
+          CODE="$(sed -n 's/.*versionCode \([0-9][0-9]*\).*/\1/p' app/build.gradle | head -1)"
+          [[ "$NAME" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] && [ -n "$CODE" ] || { echo "Versión no válida"; exit 1; }
+          [ "$(gh api "repos/$PUBLIC" --jq '.private')" = false ] || { echo "El canal debe ser público"; exit 1; }
+          PREV=0
+          if gh api "repos/$PUBLIC/contents/latest.json" --jq '.content' > prev.b64 2>/dev/null; then
+            PREV="$(base64 --decode prev.b64 | python3 -c 'import json,sys;print(int(json.load(sys.stdin)["versionCode"]))')"
+          fi
+          [ "$CODE" -gt "$PREV" ] || skip "La versión $NAME ($CODE) ya está publicada (canal: $PREV). Sube versionCode para publicar."
+          if gh release view "v$NAME" --repo "$PUBLIC" >/dev/null 2>&1; then echo "La etiqueta v$NAME ya existe en el canal"; exit 1; fi
+          python3 - "$NAME" <<'PY'
+          import json,sys
+          from pathlib import Path
+          d=json.loads(Path('.github/update-notes.json').read_text(encoding='utf-8'))
+          n=d.get('notes','')
+          if d.get('versionName')!=sys.argv[1]: raise SystemExit('Actualiza .github/update-notes.json para '+sys.argv[1])
+          if not isinstance(n,str) or not 20<=len(n.strip())<=400 or any(c in n for c in '\n\r#*`'):
+              raise SystemExit('Las notas deben ser texto sencillo de 20-400 caracteres')
+          PY
+          echo "name=$NAME" >> "$GITHUB_OUTPUT"; echo "code=$CODE" >> "$GITHUB_OUTPUT"; echo "go=true" >> "$GITHUB_OUTPUT"
+
+      - name: Java 17
+        if: steps.pre.outputs.go == 'true'
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Build APK signed with the phone key
+        if: steps.pre.outputs.go == 'true'
+        shell: bash
+        env:
+          KEYSTORE: ${{ secrets.ALERTABLE_SIGNING_KEYSTORE_BASE64 }}
+        run: |
+          set -euo pipefail
+          SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}"
+          "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" "platforms;android-34" "build-tools;34.0.0" >/dev/null
+          sed -i "s/buildToolsVersion '34.0.4'/buildToolsVersion '34.0.0'/" app/build.gradle
+          mkdir -p "$HOME/.android"
+          printf '%s' "$KEYSTORE" | base64 --decode > "$HOME/.android/debug.keystore"
+          sh ./gradlew assembleDebug --no-daemon --max-workers=1 --console=plain
+          rm -f "$HOME/.android/debug.keystore"
+
+      - name: Verify package, version and signature
+        if: steps.pre.outputs.go == 'true'
+        shell: bash
+        env:
+          CERT: ${{ vars.ALERTABLE_CERT_SHA256 }}
+          NAME: ${{ steps.pre.outputs.name }}
+          CODE: ${{ steps.pre.outputs.code }}
+        run: |
+          set -euo pipefail
+          BT="${ANDROID_SDK_ROOT:-${ANDROID_HOME}}/build-tools/34.0.0"
+          APK=app/build/outputs/apk/debug/app-debug.apk
+          BADGING="$("$BT/aapt2" dump badging "$APK" | head -n 1)"; echo "$BADGING"
+          echo "$BADGING" | grep -F "name='$PKG' versionCode='$CODE' versionName='$NAME'"
+          ACTUAL="$("$BT/apksigner" verify --print-certs "$APK" | sed -n 's/^.*certificate SHA-256 digest: //p' | tr 'A-F' 'a-f' | sort -u)"
+          EXPECTED="$(printf '%s' "$CERT" | tr -d ' :' | tr 'A-F' 'a-f')"
+          [ "$ACTUAL" = "$EXPECTED" ] || { echo "Firma no oficial: $ACTUAL"; exit 1; }
+          mkdir -p dist; cp "$APK" "dist/AlertaBLE-v$NAME.apk"
+
+      - name: Publish to public channel
+        if: steps.pre.outputs.go == 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.ALERTABLE_UPDATE_PUBLISH_TOKEN }}
+          NAME: ${{ steps.pre.outputs.name }}
+          CODE: ${{ steps.pre.outputs.code }}
+        run: |
+          set -euo pipefail
+          FILE="AlertaBLE-v$NAME.apk"
+          python3 - <<'PY'
+          import hashlib,json,os
+          from pathlib import Path
+          name,code=os.environ['NAME'],int(os.environ['CODE'])
+          apk=Path('dist')/f'AlertaBLE-v{name}.apk'
+          notes=json.loads(Path('.github/update-notes.json').read_text(encoding='utf-8'))['notes'].strip()
+          meta={'schemaVersion':1,'packageName':os.environ['PKG'],'versionName':name,'versionCode':code,
+                'apkUrl':f'https://github.com/{os.environ["PUBLIC"]}/releases/download/v{name}/AlertaBLE-v{name}.apk',
+                'apkSha256':hashlib.sha256(apk.read_bytes()).hexdigest(),'apkSize':apk.stat().st_size,'notes':notes}
+          Path('dist/latest.json').write_text(json.dumps(meta,ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
+          print(json.dumps(meta,ensure_ascii=False,indent=2))
+          PY
+          ( cd dist && sha256sum "$FILE" > "$FILE.sha256" )
+          gh release create "v$NAME" "dist/$FILE" "dist/$FILE.sha256" --repo "$PUBLIC" --target main \
+            --title "AlertaBLE $NAME" --notes "APK oficial firmada de AlertaBLE $NAME."
+          SHA="$(gh api "repos/$PUBLIC/contents/latest.json" --jq '.sha' 2>/dev/null || true)"
+          DATA="$(base64 -w0 dist/latest.json)"
+          if [ -n "$SHA" ]; then
+            gh api --method PUT "repos/$PUBLIC/contents/latest.json" -f message="AlertaBLE $NAME" -f branch=main -f content="$DATA" -f sha="$SHA" >/dev/null
+          else
+            gh api --method PUT "repos/$PUBLIC/contents/latest.json" -f message="AlertaBLE $NAME" -f branch=main -f content="$DATA" >/dev/null
+          fi
+          echo "::notice::Publicada AlertaBLE $NAME: https://github.com/$PUBLIC/releases/tag/v$NAME"
