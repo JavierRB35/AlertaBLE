@@ -1,4 +1,4 @@
 {
-  "versionName": "1.4.0",
-  "notes": "AlertaBLE ya se actualiza desde la propia app: avisa de cada versión nueva, comprueba su firma y Android pide confirmar. Incluye contestar en altavoz, respuesta OK por SMS, contacto responsable y duración máxima de llamada."
+  "versionName": "1.5.0",
+  "notes": "Primera versión del canal oficial: AlertaBLE se actualiza desde la propia app y comprueba la firma antes de instalar. Nuevo aspecto más claro, contestar en altavoz, respuesta OK por SMS, contacto responsable y duración máxima de llamada."
 }

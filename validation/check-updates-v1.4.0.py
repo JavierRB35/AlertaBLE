@@ -21,6 +21,8 @@ paths = read(root / 'app/src/main/res/xml/update_paths.xml')
 publish = read(root / '.github/workflows/publish-updates.yml')
 notes = read(root / '.github/update-notes.json')
 gradle = read(root / 'app/build.gradle')
+main_ui = read(src / 'MainActivity.kt')
+settings_ui = read(src / 'setup/SettingsActivity.kt')
 
 others = [p for p in src.rglob('*.kt') if 'update' not in p.parts]
 urls_elsewhere = [str(p.relative_to(src)) for p in others if re.search(r'https?://(?!maps\.google\.com/\?q=)', read(p))]
@@ -57,6 +59,9 @@ checks = {
     'watchdog check is rare and guarded': 'UpdatePolicy.BACKGROUND_INTERVAL_MS' in watchdog and 'runCatching' in watchdog
         and watchdog.index('IdleWatchdog.schedule(context)') < watchdog.index('UpdateChecker.checkIfDue'),
 
+    'main screen offers updates': 'UpdateUi.maybeOffer(this' in main_ui,
+    'settings has manual check': 'button("Buscar actualizaciones")' in settings_ui and 'UpdateUi.checkNow(this)' in settings_ui,
+
     # --- Publishing. ---
     'publishes only after CI success on main push': "github.event.workflow_run.conclusion == 'success'" in publish
         and "github.event.workflow_run.event == 'push'" in publish and 'branches: [main]' in publish,
@@ -70,7 +75,7 @@ checks = {
         and 'debuggable true' not in gradle,
     'signing only from environment, never in repo': "System.getenv('ALERTABLE_RELEASE_STORE')" in gradle
         and 'storePassword System.getenv' in gradle and not list(root.rglob('*.p12')) and not list(root.rglob('*.jks')),
-    'notes match the version': '"versionName": "1.4.0"' in notes,
+    'notes match the app version': re.search(r'versionName "([^"]+)"', gradle).group(1) == __import__('json').loads(notes)['versionName'],
     'pull requests never publish': 'pull_request' not in publish,
 }
 
