@@ -16,6 +16,31 @@ android {
         versionName "1.5.0"
     }
 
+    // v1.4.0: official updates are signed ONLY in GitHub Actions with the AlertaBLE release key
+    // (secrets, never in the repo). Without these variables, e.g. AndroidIDE on the phone, the
+    // release build is simply unsigned and the usual debug build is unchanged.
+    def releaseStore = System.getenv('ALERTABLE_RELEASE_STORE')
+    signingConfigs {
+        if (releaseStore) {
+            release {
+                storeFile file(releaseStore)
+                storeType 'pkcs12'
+                storePassword System.getenv('ALERTABLE_RELEASE_PASSWORD')
+                keyAlias 'alertable'
+                keyPassword System.getenv('ALERTABLE_RELEASE_PASSWORD')
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            // alerta_ble_logo.png is really a JPEG; debug never crunches it, keep release identical.
+            crunchPngs false
+            if (releaseStore) signingConfig signingConfigs.release
+        }
+    }
+
     buildFeatures {
         viewBinding true
         buildConfig true

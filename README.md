@@ -45,11 +45,11 @@ Para cada Shelly nuevo conviene ejecutar una vez **Comprobar baliza + buzzer She
 ## Novedades v1.4.0 — actualizaciones desde la propia app
 
 - Mismo modelo que Nexo Android. El código sigue **privado**; las APK firmadas y un `latest.json` se publican en el repositorio **público** `JavierRB35/alertable-updates`.
-- Cada cambio que llega a `main` con la CI en verde se compila y firma con **la misma clave del móvil**, se comprueba su huella y se publica solo si `versionCode` es mayor que el publicado (`.github/workflows/publish-updates.yml`). Las notas para el usuario están en `.github/update-notes.json`.
+- Cada cambio que llega a `main` con la CI en verde se compila en modo *release* y se firma con la **clave de publicación de AlertaBLE** (solo existe como secreto de GitHub y en una copia privada del propietario), se comprueba su huella y se publica solo si `versionCode` es mayor que el publicado (`.github/workflows/publish-updates.yml`). Las notas para el usuario están en `.github/update-notes.json`.
 - La app consulta el canal al abrirse (cada 30 min como máximo) y en segundo plano cada 6 h, aprovechando el despertador de vigilancia. Avisa con una notificación y un diálogo «Instalar actualización / Más tarde». También en Configuración → **Buscar actualizaciones**.
 - Antes de abrir el instalador de Android comprueba: enlace oficial exacto, huella SHA-256, tamaño, paquete, versión superior y **mismo certificado** que la app instalada. La instalación nunca es silenciosa.
 - **Nunca** comprueba ni instala durante una alerta. El permiso de Internet se usa solo para este canal.
-- Requisitos en GitHub (una sola vez): secretos `ALERTABLE_SIGNING_KEYSTORE_BASE64` y `ALERTABLE_UPDATE_PUBLISH_TOKEN`, y variable `ALERTABLE_CERT_SHA256`. Sin ellos, el flujo no publica nada.
+- Requisitos en GitHub (una sola vez): secretos `ALERTABLE_SIGNING_KEYSTORE_BASE64`, `ALERTABLE_SIGNING_PASSWORD` y `ALERTABLE_UPDATE_PUBLISH_TOKEN`, y variable `ALERTABLE_CERT_SHA256`. Sin ellos, el flujo no publica nada.
 
 ## Novedades v1.3.1 — recordatorio mensual de PRUEBA y menor consumo en reposo
 
@@ -231,6 +231,8 @@ APK esperado:
 El script usa deliberadamente `sh ./gradlew`, `JAVA_OPTS=-Xmx768m`, `--no-daemon`, `--max-workers=1` y el AAPT2 de AndroidIDE.
 
 ## Nota sobre firma
+
+**Desde v1.4.0 la versión oficial es la del canal `alertable-updates`**, firmada con la clave de publicación de AlertaBLE (huella `42:7B:1E:…:12:62`). Una APK compilada en el móvil con `build-on-phone.sh` va firmada con la clave de AndroidIDE y **no se instala encima** de la oficial (ni al revés): úsala solo para pruebas en otro dispositivo.
 
 El flujo `build-on-phone.sh` genera el APK `debug` habitual para mantener compatibilidad con las instalaciones anteriores realizadas en el teléfono. Esta es la **release funcional v1.4.0 para instalación directa**.
 

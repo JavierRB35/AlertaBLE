@@ -65,7 +65,11 @@ checks = {
     'never overwrites a release tag': 'La etiqueta v$NAME ya existe' in publish and '--clobber' not in publish,
     'signature checked against official certificate': 'apksigner" verify --print-certs' in publish
         and 'Firma no oficial' in publish and 'vars.ALERTABLE_CERT_SHA256' in publish,
-    'keystore removed after build': 'rm -f "$HOME/.android/debug.keystore"' in publish,
+    'keystore removed after build': "trap 'rm -f \"$ALERTABLE_RELEASE_STORE\"' EXIT" in publish,
+    'release build, not debuggable': 'assembleRelease' in publish and 'app-release.apk' in publish
+        and 'debuggable true' not in gradle,
+    'signing only from environment, never in repo': "System.getenv('ALERTABLE_RELEASE_STORE')" in gradle
+        and 'storePassword System.getenv' in gradle and not list(root.rglob('*.p12')) and not list(root.rglob('*.jks')),
     'notes match the version': '"versionName": "1.4.0"' in notes,
     'pull requests never publish': 'pull_request' not in publish,
 }

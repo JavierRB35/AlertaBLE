@@ -1,7 +1,7 @@
 name: Publish signed update
 
-# v1.4.0: after "Android CI" succeeds on a push to main, build the APK signed with the SAME key
-# as the phone build (AndroidIDE debug keystore), verify it and publish it to the PUBLIC channel
+# v1.4.0: after "Android CI" succeeds on a push to main, build the RELEASE APK signed with the
+# AlertaBLE release key (GitHub secrets only), verify it and publish it to the PUBLIC channel
 # JavierRB35/alertable-updates (APK in a Release + latest.json). The source repo stays private.
 # Nothing is published unless versionCode is higher than the one already in the channel.
 
@@ -40,11 +40,12 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.ALERTABLE_UPDATE_PUBLISH_TOKEN }}
           KEYSTORE: ${{ secrets.ALERTABLE_SIGNING_KEYSTORE_BASE64 }}
+          STOREPASS: ${{ secrets.ALERTABLE_SIGNING_PASSWORD }}
           CERT: ${{ vars.ALERTABLE_CERT_SHA256 }}
         run: |
           set -euo pipefail
           skip() { echo "::notice::$1"; echo "go=false" >> "$GITHUB_OUTPUT"; exit 0; }
-          [ -n "$GH_TOKEN" ] && [ -n "$KEYSTORE" ] && [ -n "$CERT" ] || skip "Canal de actualizaciones sin configurar (faltan secretos o variable). No se publica."
+          [ -n "$GH_TOKEN" ] && [ -n "$KEYSTORE" ] && [ -n "$STOREPASS" ] && [ -n "$CERT" ] || skip "Canal de actualizaciones sin configurar (faltan secretos o variable). No se publica."
           git fetch -q origin main
           [ "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)" ] || skip "Este commit ya no es el último de main. Lo publicará la siguiente ejecución."
           NAME="$(sed -n 's/.*versionName "\([^"]*\)".*/\1/p' app/build.gradle | head -1)"
@@ -75,20 +76,21 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Build APK signed with the phone key
+      - name: Build release APK signed with the AlertaBLE key
         if: steps.pre.outputs.go == 'true'
         shell: bash
         env:
           KEYSTORE: ${{ secrets.ALERTABLE_SIGNING_KEYSTORE_BASE64 }}
+          ALERTABLE_RELEASE_PASSWORD: ${{ secrets.ALERTABLE_SIGNING_PASSWORD }}
         run: |
           set -euo pipefail
           SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}"
           "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" "platforms;android-34" "build-tools;34.0.0" >/dev/null
           sed -i "s/buildToolsVersion '34.0.4'/buildToolsVersion '34.0.0'/" app/build.gradle
-          mkdir -p "$HOME/.android"
-          printf '%s' "$KEYSTORE" | base64 --decode > "$HOME/.android/debug.keystore"
-          sh ./gradlew assembleDebug --no-daemon --max-workers=1 --console=plain
-          rm -f "$HOME/.android/debug.keystore"
+          export ALERTABLE_RELEASE_STORE="$RUNNER_TEMP/alertable-release.p12"
+          printf '%s' "$KEYSTORE" | base64 --decode > "$ALERTABLE_RELEASE_STORE"
+          trap 'rm -f "$ALERTABLE_RELEASE_STORE"' EXIT
+          sh ./gradlew assembleRelease --no-daemon --max-workers=1 --console=plain
 
       - name: Verify package, version and signature
         if: steps.pre.outputs.go == 'true'
@@ -100,7 +102,7 @@ jobs:
         run: |
           set -euo pipefail
           BT="${ANDROID_SDK_ROOT:-${ANDROID_HOME}}/build-tools/34.0.0"
-          APK=app/build/outputs/apk/debug/app-debug.apk
+          APK=app/build/outputs/apk/release/app-release.apk
           BADGING="$("$BT/aapt2" dump badging "$APK" | head -n 1)"; echo "$BADGING"
           echo "$BADGING" | grep -F "name='$PKG' versionCode='$CODE' versionName='$NAME'"
           ACTUAL="$("$BT/apksigner" verify --print-certs "$APK" | sed -n 's/^.*certificate SHA-256 digest: //p' | tr 'A-F' 'a-f' | sort -u)"

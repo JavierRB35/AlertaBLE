@@ -6,7 +6,7 @@ Objetivo: que AlertaBLE se actualice como Nexo Android y Biblioteca IA, sin volv
 
 1. Push a `main` → **Android CI** (validaciones, tests, compilación).
 2. Si la CI termina bien y el commit sigue siendo el último de `main`, **Publish signed update**:
-   - compila la APK con la clave de firma del móvil (secreto `ALERTABLE_SIGNING_KEYSTORE_BASE64`);
+   - compila la APK *release* y la firma con la clave de publicación de AlertaBLE (secretos `ALERTABLE_SIGNING_KEYSTORE_BASE64` y `ALERTABLE_SIGNING_PASSWORD`), que no está en el repositorio;
    - verifica paquete, versión y certificado (variable `ALERTABLE_CERT_SHA256`);
    - publica `AlertaBLE-vX.Y.Z.apk` y su `.sha256` como Release de `JavierRB35/alertable-updates` y actualiza `latest.json` (token `ALERTABLE_UPDATE_PUBLISH_TOKEN`, limitado a ese repositorio).
    - No publica si el `versionCode` no es mayor que el publicado; nunca sobrescribe una etiqueta.
@@ -22,7 +22,7 @@ Objetivo: que AlertaBLE se actualice como Nexo Android y Biblioteca IA, sin volv
 
 ## Primera instalación
 
-La v1.4.0 se instala **una vez a mano** (con `build-on-phone.sh` o desde la Release pública). A partir de ahí, las siguientes versiones llegan solas.
+La v1.4.0 se instala **una vez a mano desde la Release pública** de `alertable-updates`. A partir de ahí, las siguientes versiones llegan solas. Una APK compilada en el móvil con AndroidIDE lleva otra firma y no puede instalarse encima de la oficial.
 
 ## Pruebas físicas pendientes
 
