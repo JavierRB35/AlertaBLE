@@ -1,4 +1,4 @@
-# AlertaBLE v1.5.2
+# AlertaBLE v1.6.0
 
 Primera versión estable para uso personal de **Alerta BLE** sobre el entorno AndroidIDE-Rv2 validado del proyecto.
 
@@ -37,6 +37,15 @@ Para cada Shelly nuevo conviene ejecutar una vez **Comprobar baliza + buzzer She
 - Tras compilar, usa el AAPT2 de AndroidIDE para leer el APK real y exige `versionCode 120` y `versionName 1.2.0`.
 - Si el APK no contiene exactamente esos metadatos, el script termina con error y **no lo copia a Descargas**.
 
+## Novedades v1.6.0 — mensajes para la familia y respuesta VOY
+
+- **Mensaje diario o semanal** a uno o varios contactos: si el botón funciona, cuánta pila le queda y la batería del móvil. Desactivado hasta que lo configures en **Configuración → Mensajes para la familia**.
+- **Problemas explicados sin tecnicismos**, con lo que hay que hacer. Sustituye al «contacto responsable», que se conserva.
+- **Responder VOY** para detener las llamadas. OK y VALE también valen, pero solos: «Vale, no puedo ir» ya no las detiene.
+- Si nadie confirma, hasta 2 rondas más cada 5 min y un aviso por voz. Si no hay ubicación, se avisa con el domicilio escrito.
+- Las llamadas entrantes solo se contestan en altavoz durante los 30 min siguientes a la última pulsación.
+- Límite: un móvil apagado no puede enviar nada. Por eso, si falta el mensaje, hay que llamar. Detalle en `RELEASE_v1.6.0.md`.
+
 ## Novedades v1.5.2 — el SMS de alerta dice a qué número llamar
 
 - Antes el SMS decía «Llama a este telefono» sin el número. Ahora escribe el número configurado en **Configuración → Identidad de origen**: «Llama al +34…; si comunica, insiste.» (primero el de llamadas; si falta, el de SMS).
@@ -70,7 +79,7 @@ Para cada Shelly nuevo conviene ejecutar una vez **Comprobar baliza + buzzer She
 
 Actualización **encima** de la v1.2.0: no cambia ninguna clave de configuración. Contactos, botones, SIM, rondas, pulsaciones, textos y estado de vigilancia se conservan. Los ajustes nuevos usan claves nuevas con valor por defecto. Detalle y pruebas físicas pendientes en `RELEASE_v1.3.0.md`.
 
-- **Contestar en altavoz durante una alerta**: si alguien devuelve la llamada mientras la alerta está activa, se contesta automáticamente tras ~3 s de tono. Fuera de una alerta no se contesta nada. Las llamadas entrantes nunca se cuelgan; solo la propia llamada de alerta puede cortarse al llegar a la duración máxima (v1.2.0).
+- **Contestar en altavoz durante una alerta**: si alguien devuelve la llamada durante los 30 minutos siguientes a la última pulsación, se contesta automáticamente tras ~3 s de tono. Fuera de ese tiempo no se contesta nada, tampoco durante el seguimiento de ubicación de 2 h. Las llamadas entrantes nunca se cuelgan; solo la propia llamada de alerta puede cortarse al llegar a la duración máxima (v1.2.0).
 - **«OK» por SMS**: el primer SMS pide responder OK a quien se encargue. La respuesta de un contacto de esa alerta detiene las llamadas *nuevas*, avisa al resto y mantiene el envío de ubicación. Un buzón de voz no puede enviarla. Una nueva pulsación del botón reanuda las llamadas.
 - **SMS más claro**: «Llama a este telefono; si comunica, insiste.»
 - **Contacto responsable** (opcional): recibe un SMS si la vigilancia sigue con un problema crítico más de 15 min, un recordatorio cada 12 h, y otro al resolverse; también cuando la vigilancia se desactiva o se reactiva.

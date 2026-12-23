@@ -39,7 +39,7 @@ object AlertMessage {
         }
         val origin = sourceText(source).let { if (it.isEmpty()) "" else " Origen: $it." }
         val extra = custom.trim().take(160).replace(Regex("[\\r\\n\\t]+"), " ").let { if (it.isEmpty()) "" else " $it" }
-        val reply = if (ackHint) " Si te encargas, responde OK a este SMS." else ""
+        val reply = if (ackHint) " Si vas tu, responde solo VOY." else ""
         return "$title$origin$extra Buscando ubicacion. ${callLine(callbackPhone)}; si comunica, insiste.$reply"
     }
 
@@ -48,11 +48,23 @@ object AlertMessage {
         if (test) "PRUEBA Alerta BLE cancelada en el telefono a las $time. No era una emergencia."
         else "Alerta BLE: la alerta se ha CANCELADO en el telefono a las $time. Si tienes dudas, llama."
 
-    /** Relayed to the other contacts when one of them answers OK. */
+    /** Relayed to the other contacts when one of them answers VOY. */
     fun acknowledged(name: String, test: Boolean): String {
         val who = sourceText(name).ifEmpty { "Un contacto" }
         val title = if (test) "PRUEBA Alerta BLE." else "Alerta BLE."
-        return "$title $who ha respondido OK y se encarga. Se detienen las llamadas automaticas; la ubicacion se seguira enviando."
+        return "$title $who ha dicho que va. Ya no se haran mas llamadas; la ubicacion se seguira enviando."
+    }
+
+    /** v1.6.0: one answer to a contact whose reply was not a clear VOY. The calls go on. */
+    fun replyNotUnderstood(test: Boolean): String =
+        (if (test) "PRUEBA Alerta BLE. " else "") + "Seguimos avisando a los demas. Si vas tu, responde solo VOY."
+
+    /** v1.6.0: no position could be obtained; [home] is the address written in the settings, if any. */
+    fun noLocation(test: Boolean, home: String, callbackPhone: String): String {
+        val title = if (test) "PRUEBA Alerta BLE. No es una emergencia." else "ALERTA. Necesito ayuda."
+        val address = home.trim().take(120).replace(Regex("[\\r\\n\\t]+"), " ")
+        val place = if (address.isEmpty()) "" else " Su casa esta en: $address."
+        return "$title De momento el movil no sabe donde esta.$place Si lo averigua, te lo enviara. ${callLine(callbackPhone)}."
     }
 
     fun compose(fix: GeoFix?, nowElapsed: Long, nowWall: Long, update: Boolean, test: Boolean, source: String = "",

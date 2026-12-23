@@ -1,20 +1,21 @@
 package com.julian.panicbutton.alert
 
 /**
- * v1.2.0: pure rules for the "OK, me encargo" reply from an emergency contact.
+ * v1.2.0: pure rules for the reply of an emergency contact who is going to help.
  *
- * A voicemail can never produce this signal: only a contact of the active alert who actively
- * sends an SMS starting with OK/VALE is accepted. Anything else is ignored, so the safe default
- * (keep calling everybody) is preserved whenever the reply is ambiguous.
+ * v1.6.0: the WHOLE message must be VOY, OK or VALE (or a mix such as "Ok, voy"). Before, any text
+ * starting with OK/VALE stopped the calls, even "Vale, no puedo ir". Anything else keeps the safe
+ * default: keep calling everybody. A voicemail can never produce this signal.
  */
 object AcknowledgementPolicy {
-    private val reply = Regex("^[\\s\"'¡!¿?.,:;*-]*(ok|okay|okey|vale)(?![\\p{L}\\p{N}])", RegexOption.IGNORE_CASE)
+    private val accepted = setOf("voy", "ok", "okay", "okey", "vale")
+    private val separators = Regex("[^\\p{L}\\p{N}?¿]+")
 
-    /** Longer texts are conversations, not acknowledgements; never stop calls because of them. */
-    const val MAX_REPLY_LENGTH = 160
-
-    fun isAcknowledgement(body: String?): Boolean =
-        body != null && body.length <= MAX_REPLY_LENGTH && reply.containsMatchIn(body)
+    /** A question mark or any other word means the contact has not clearly said they are going. */
+    fun isAcknowledgement(body: String?): Boolean {
+        val words = body?.lowercase(java.util.Locale.ROOT)?.split(separators)?.filter { it.isNotEmpty() } ?: return false
+        return words.size in 1..3 && words.all { it in accepted }
+    }
 
     fun digits(phone: String): String = phone.filter { it.isDigit() }
 

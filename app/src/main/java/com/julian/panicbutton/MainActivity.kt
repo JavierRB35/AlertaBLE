@@ -144,7 +144,7 @@ class MainActivity : AppCompatActivity() {
                     }
                 }.joinToString(", ")
                 val activationSummary="Activaciones: ${1+a.retriggerCount}" + (if(activationTimes.isNotEmpty()) " · $activationTimes" else "") +
-                    (if(a.acknowledged) "\nAtendida: ${a.acknowledgedBy} respondió OK · sin más llamadas automáticas" else "")
+                    (if(a.acknowledged) "\nAtendida: ${a.acknowledgedBy} ha dicho que va · sin más llamadas automáticas" else "")
                 "Alerta · ${a.latestSource} · $phase\n$activationSummary\n" + a.contacts.joinToString("\n") { c ->
                     val jobs = a.sms.filter { it.phone == c.phone }
                     "${c.name} · primer aviso: ${jobs.firstOrNull()?.detail ?: "Aviso pendiente"}" +
@@ -403,7 +403,8 @@ class MainActivity : AppCompatActivity() {
                 .setMessage("Se enviará el aviso inicial a todos estos teléfonos, y después la ubicación disponible.\n\n" +
                     contacts.joinToString("\n") { "${it.name} · ${it.phone}" } +
                     "\n\n$calls Los SMS y reintentos pueden tener coste. Se usarán las SIM seleccionadas. " +
-                    "Las llamadas entrantes se contestan manualmente desde tu aplicación Teléfono habitual. " +
+                    (if (store.autoAnswerEnabled) "Durante los 30 minutos siguientes a cada pulsación, las llamadas entrantes se contestan solas en altavoz. "
+                        else "Las llamadas entrantes se contestan manualmente desde tu aplicación Teléfono habitual. ") +
                     "La alerta empieza sin cuenta atrás. ${if(store.voiceEnabled) "El móvil intentará confirmar por voz. " else ""}" +
                     "Los mensajes llevarán ALERTA porque estás activando la vigilancia real." +
                     if (degraded.isEmpty()) "" else "\n\nAdvertencias pendientes (la activación sigue siendo REAL)\n" + degraded.joinToString("\n"))
@@ -458,12 +459,12 @@ class MainActivity : AppCompatActivity() {
     private fun confirmDisarm() {
         val alert = runCatching { AlertStore(this).load() }.getOrNull()
             ?.takeIf { it.status in setOf("COUNTDOWN", "OPEN", "UNRESOLVED") }
-        val guardian = com.julian.panicbutton.guardian.GuardianNotifier.configuredPhone(store) != null
+        val guardian = com.julian.panicbutton.guardian.GuardianNotifier.configuredPhones(store).isNotEmpty()
         val message = buildString {
             append("Los botones dejarán de enviar avisos hasta que vuelvas a activar la vigilancia.")
             if (alert != null) append("\n\nHay una ${if (alert.test) "prueba" else "ALERTA"} activa: se cancelará" +
                 if (store.cancelNoticeEnabled) " y se avisará a los contactos de la cancelación." else ".")
-            if (guardian) append("\n\nSe enviará un SMS al contacto responsable.")
+            if (guardian) append("\n\nSe avisará por SMS a los contactos que reciben los mensajes de estado.")
         }
         AlertDialog.Builder(this)
             .setTitle(if (alert != null && !alert.test) "¿Desactivar y cancelar la alerta?" else "¿Desactivar la vigilancia?")

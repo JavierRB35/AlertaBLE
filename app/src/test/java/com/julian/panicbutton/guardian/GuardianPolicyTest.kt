@@ -2,66 +2,49 @@ package com.julian.panicbutton.guardian
 
 import com.julian.panicbutton.guardian.GuardianPolicy.PROBLEM_AFTER_MS
 import com.julian.panicbutton.guardian.GuardianPolicy.REMINDER_AFTER_MS
-import com.julian.panicbutton.guardian.GuardianPolicy.RETRY_AFTER_FAILURE_MS
+import com.julian.panicbutton.guardian.ProblemKind.*
 import org.junit.Assert.*
 import org.junit.Test
 
 class GuardianPolicyTest {
     private val t0 = 1_800_000_000_000L
+    private val none = emptySet<ProblemKind>()
 
-    @Test fun shortTransientsNeverReachTheResponsibleContact() {
-        var s = GuardianState()
-        var d = GuardianPolicy.evaluate(s, true, t0); s = d.state
+    @Test fun shortTransientsAreNeverTold() {
+        var d = GuardianPolicy.evaluate(GuardianState(), setOf(BLUETOOTH), t0)
+        assertEquals(GuardianNotice.NONE, d.notice); assertTrue(GuardianPolicy.unsettled(d))
+        d = GuardianPolicy.evaluate(d.state, setOf(BLUETOOTH), t0 + PROBLEM_AFTER_MS - 1)
         assertEquals(GuardianNotice.NONE, d.notice)
-        d = GuardianPolicy.evaluate(s, true, t0 + PROBLEM_AFTER_MS - 1); s = d.state
-        assertEquals(GuardianNotice.NONE, d.notice)
-        d = GuardianPolicy.evaluate(s, false, t0 + PROBLEM_AFTER_MS + 5)
-        assertEquals(GuardianNotice.NONE, d.notice)
-        assertEquals(-1L, d.state.problemSinceWall)
+        d = GuardianPolicy.evaluate(d.state, none, t0 + PROBLEM_AFTER_MS + 5)
+        assertEquals(GuardianNotice.NONE, d.notice); assertEquals(GuardianState(), d.state)
+        assertFalse(GuardianPolicy.unsettled(d))
     }
 
-    @Test fun persistentProblemOneSmsThenTwelveHourRemindersThenResolved() {
-        var s = GuardianPolicy.evaluate(GuardianState(), true, t0).state
-        var d = GuardianPolicy.evaluate(s, true, t0 + PROBLEM_AFTER_MS)
+    @Test fun oneSmsThenRemindersThenResolved() {
+        var s = GuardianPolicy.evaluate(GuardianState(), setOf(BLUETOOTH), t0).state
+        val told = t0 + PROBLEM_AFTER_MS
+        var d = GuardianPolicy.evaluate(s, setOf(BLUETOOTH), told); s = d.state
         assertEquals(GuardianNotice.PROBLEM, d.notice)
-        s = GuardianPolicy.afterSend(d, true, t0 + PROBLEM_AFTER_MS)
-        assertTrue(s.notifiedOpen)
-
-        d = GuardianPolicy.evaluate(s, true, t0 + PROBLEM_AFTER_MS + 60_000)
-        assertEquals(GuardianNotice.NONE, d.notice)
-        d = GuardianPolicy.evaluate(s, true, t0 + PROBLEM_AFTER_MS + REMINDER_AFTER_MS)
+        assertEquals(GuardianNotice.NONE, GuardianPolicy.evaluate(s, setOf(BLUETOOTH), told + 60_000).notice)
+        d = GuardianPolicy.evaluate(s, setOf(BLUETOOTH), told + REMINDER_AFTER_MS); s = d.state
         assertEquals(GuardianNotice.REMINDER, d.notice)
-        s = GuardianPolicy.afterSend(d, true, t0 + PROBLEM_AFTER_MS + REMINDER_AFTER_MS)
-
-        d = GuardianPolicy.evaluate(s, false, t0 + PROBLEM_AFTER_MS + REMINDER_AFTER_MS + 1)
-        assertEquals(GuardianNotice.RESOLVED, d.notice)
-        assertEquals(GuardianState(), GuardianPolicy.afterSend(d, true, t0))
+        d = GuardianPolicy.evaluate(s, none, told + REMINDER_AFTER_MS + 1)
+        assertEquals(GuardianNotice.RESOLVED, d.notice); assertEquals(GuardianState(), d.state)
     }
 
-    @Test fun failedSubmissionIsRetriedLaterNotInALoop() {
-        var s = GuardianPolicy.evaluate(GuardianState(), true, t0).state
-        val now = t0 + PROBLEM_AFTER_MS
-        val d = GuardianPolicy.evaluate(s, true, now)
-        s = GuardianPolicy.afterSend(d, false, now)
-        assertFalse(s.notifiedOpen)
-        assertEquals(GuardianNotice.NONE, GuardianPolicy.evaluate(s, true, now + 30_000).notice)
-        assertEquals(GuardianNotice.PROBLEM, GuardianPolicy.evaluate(s, true, now + RETRY_AFTER_FAILURE_MS).notice)
+    @Test fun phoneBatteryIsToldAtOnceAndASecondProblemIsAlsoTold() {
+        var d = GuardianPolicy.evaluate(GuardianState(), setOf(PHONE_BATTERY), t0)
+        assertEquals(GuardianNotice.PROBLEM, d.notice)
+        d = GuardianPolicy.evaluate(d.state, setOf(PHONE_BATTERY, BLUETOOTH), t0 + 1)
+        assertEquals(GuardianNotice.NONE, d.notice); assertEquals(setOf(PHONE_BATTERY), d.confirmed)
+        d = GuardianPolicy.evaluate(d.state, setOf(PHONE_BATTERY, BLUETOOTH), t0 + 1 + PROBLEM_AFTER_MS)
+        assertEquals(GuardianNotice.PROBLEM, d.notice); assertEquals(setOf(PHONE_BATTERY, BLUETOOTH), d.confirmed)
+        // One of the two is fixed: nothing is announced until all is well.
+        assertEquals(GuardianNotice.NONE, GuardianPolicy.evaluate(d.state, setOf(BLUETOOTH), t0 + 2 + PROBLEM_AFTER_MS).notice)
     }
 
-    @Test fun clockGoingBackwardsRestartsTheCountInsteadOfFiringEarly() {
-        val s = GuardianState(problemSinceWall = t0 + 10 * PROBLEM_AFTER_MS)
-        val d = GuardianPolicy.evaluate(s, true, t0)
-        assertEquals(GuardianNotice.NONE, d.notice)
-        assertEquals(t0, d.state.problemSinceWall)
-    }
-
-    @Test fun textsAreShortAndIdentifyTheOrigin() {
-        val text = GuardianPolicy.problemText("Mamá", listOf("Bluetooth apagado o no comprobable", "batería crítica del móvil al 9%"), 16 * 60_000L)
-        assertTrue(text.startsWith("Alerta BLE (Mamá):"))
-        assertTrue(text.contains("16 min"))
-        assertTrue(text.contains("Bluetooth apagado"))
-        assertTrue(GuardianPolicy.disarmedText("", "21:05").contains("DESACTIVADO"))
-        assertTrue(GuardianPolicy.disarmedText("", "21:05").startsWith("Alerta BLE:"))
-        assertTrue(text.length < 400)
+    @Test fun clockGoingBackwardsRestartsTheCount() {
+        val d = GuardianPolicy.evaluate(GuardianState(since = mapOf(BLUETOOTH to t0 + 10 * PROBLEM_AFTER_MS)), setOf(BLUETOOTH), t0)
+        assertEquals(GuardianNotice.NONE, d.notice); assertEquals(t0, d.state.since[BLUETOOTH])
     }
 }

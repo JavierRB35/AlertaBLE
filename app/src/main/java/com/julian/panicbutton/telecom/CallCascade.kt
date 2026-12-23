@@ -32,6 +32,9 @@ class CallCascade(private val context: Context) {
     companion object {
         private const val START_CONFIRM_MS = 20_000L
         private const val SERVICE_PROBE_MS = 60_000L
+        /** v1.6.0: rounds added when nobody has replied VOY, spaced so contacts can react. */
+        const val MAX_EXTRA_ROUNDS = 2
+        const val EXTRA_ROUND_GAP_MS = 5 * 60_000L
 
         fun problem(c: Context): String? = when {
             ContextCompat.checkSelfPermission(c, Manifest.permission.CALL_PHONE) != PackageManager.PERMISSION_GRANTED ->
@@ -200,13 +203,28 @@ class CallCascade(private val context: Context) {
         // the Phone app. A new press of the button clears the acknowledgement and resumes calls.
         if (a.acknowledged) {
             a.callPhase = "ACKNOWLEDGED"
-            a.callDetail = "${a.acknowledgedBy} ha respondido OK. No se harán más llamadas automáticas"
+            a.callDetail = "${a.acknowledgedBy} ha dicho que va. No se harán más llamadas automáticas"
             return
         }
 
         val maxCalls = a.contacts.size * a.plannedCallRounds.coerceAtLeast(a.callRounds)
         if (a.contacts.isEmpty() || a.callIndex >= maxCalls) {
+            // Only real alerts whose SMS offered VOY: otherwise nobody could stop the extra calls.
+            val more = a.contacts.isNotEmpty() && !a.test && a.ackHint && a.extraRounds < MAX_EXTRA_ROUNDS
+            if (more && a.callPhase == "EXHAUSTED" && age - a.callSinceAge >= EXTRA_ROUND_GAP_MS) {
+                a.extraRounds++
+                a.plannedCallRounds = a.callIndex / a.contacts.size + 1
+                a.callPhase = "READY"
+                a.callDetail = "Nadie ha confirmado. Nueva ronda de llamadas"
+                SettingsStore(context).log("Nadie ha respondido VOY · ronda extra ${a.extraRounds}/$MAX_EXTRA_ROUNDS")
+                journal.save(a)
+                return
+            }
             a.callPhase = "EXHAUSTED"
+            if (more) {
+                a.callDetail = "Nadie ha confirmado todavía. Se volverá a llamar en unos minutos"
+                return
+            }
             a.callDetail = "${a.plannedCallRounds} ronda${if (a.plannedCallRounds == 1) "" else "s"} terminada${if (a.plannedCallRounds == 1) "" else "s"}"
             return
         }

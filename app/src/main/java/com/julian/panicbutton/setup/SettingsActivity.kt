@@ -23,6 +23,10 @@ import com.julian.panicbutton.BuildConfig
 import com.julian.panicbutton.MainActivity
 import com.julian.panicbutton.ble.PanicGesture
 import com.julian.panicbutton.data.SettingsStore
+import com.julian.panicbutton.guardian.GuardianNotifier
+import com.julian.panicbutton.guardian.PlainStatus
+import com.julian.panicbutton.guardian.StatusFrequency
+import com.julian.panicbutton.guardian.StatusPlan
 import com.julian.panicbutton.service.AlertFeedback
 import com.julian.panicbutton.service.PanicService
 import com.julian.panicbutton.sms.ContactWelcomeSms
@@ -75,7 +79,7 @@ class SettingsActivity:AppCompatActivity() {
         content.addView(text("SMS de alta: máximo ${WelcomeSmsPolicy.MAX_ATTEMPTS} solicitudes automáticas por contacto. Si se agotan, queda bloqueado hasta que tú autorices un nuevo ciclo.",13f))
         content.addView(button("Reintentar SMS de alta bloqueado") { retryBlockedWelcomeSms() })
 
-        content.addView(text("Cada ronda llama a todos los contactos activos en el orden configurado. Un buzón y una persona atendiendo no se pueden distinguir con fiabilidad; por eso la ronda continúa cuando la llamada termina o alcanza la duración máxima configurada, salvo que un contacto responda OK por SMS.",13f))
+        content.addView(text("Cada ronda llama a todos los contactos activos en el orden configurado. Un buzón y una persona atendiendo no se pueden distinguir con fiabilidad; por eso la ronda continúa cuando la llamada termina o alcanza la duración máxima configurada, salvo que un contacto responda VOY por SMS. En una alerta real, si nadie lo hace, se añaden hasta 2 rondas más, cada 5 minutos.",13f))
         content.addView(text("Las llamadas se abren con la aplicación Teléfono habitual de Android/Samsung. Alerta BLE no necesita ser el teléfono predeterminado. Solo cuelga su propia llamada de alerta al alcanzar la duración máxima, y nunca si ha entrado otra llamada mientras tanto.",14f))
 
         content.addView(text("Durante una alerta",18f,true))
@@ -83,21 +87,23 @@ class SettingsActivity:AppCompatActivity() {
             text="Contestar en altavoz las llamadas entrantes"; isChecked=store.autoAnswerEnabled
             setOnCheckedChangeListener { _,v-> store.autoAnswerEnabled=v; if(v) permissions(Manifest.permission.ANSWER_PHONE_CALLS); render() }
         })
-        content.addView(text("Solo mientras hay una alerta o prueba activa: quien devuelva la llamada podrá hablar aunque la persona no llegue al teléfono. Fuera de una alerta no se contesta nada.",13f))
+        content.addView(text("Solo durante los 30 minutos siguientes a la última pulsación de una alerta o prueba: quien devuelva la llamada podrá hablar aunque la persona no llegue al teléfono. Fuera de ese tiempo no se contesta nada.",13f))
         content.addView(SwitchMaterial(this).apply {
-            text="Parar las llamadas cuando un contacto responde OK"; isChecked=store.smsAckEnabled
+            text="Parar las llamadas cuando un contacto responde VOY"; isChecked=store.smsAckEnabled
             setOnCheckedChangeListener { _,v-> store.smsAckEnabled=v; if(v) permissions(Manifest.permission.RECEIVE_SMS); render() }
         })
-        content.addView(text("El primer SMS pide responder OK a quien se encargue. Solo cuenta la respuesta de un contacto de la alerta; un buzón de voz nunca la envía. Se avisa al resto y la ubicación se sigue enviando. Una nueva pulsación del botón reanuda las llamadas.",13f))
+        content.addView(text("El primer SMS pide responder VOY a quien vaya a ayudar. También valen OK y VALE, pero solos: con «Vale, no puedo ir» se sigue llamando. Solo cuenta la respuesta de un contacto de la alerta. Se avisa al resto y la ubicación se sigue enviando. Una nueva pulsación del botón reanuda las llamadas.",13f))
         content.addView(SwitchMaterial(this).apply {
             text="Avisar a los contactos si se cancela la alerta"; isChecked=store.cancelNoticeEnabled
             setOnCheckedChangeListener { _,v-> store.cancelNoticeEnabled=v; render() }
         })
 
-        content.addView(text("Contacto responsable",18f,true))
+        content.addView(text("Mensajes para la familia",18f,true))
         guardianSummary=text("",14f); content.addView(guardianSummary)
-        content.addView(button("Elegir contacto responsable") { chooseGuardian() })
-        content.addView(text("Recibe un SMS si la vigilancia sigue con un problema crítico más de ${com.julian.panicbutton.guardian.GuardianPolicy.PROBLEM_AFTER_MS/60_000} min (Bluetooth, batería del botón o del móvil, SIM, permisos…), cuando se resuelve y cuando la vigilancia se desactiva o se reactiva.",13f))
+        content.addView(button("Elegir quién los recibe") { chooseGuardian() })
+        content.addView(button("Mensaje diario o semanal") { chooseStatusPlan() })
+        content.addView(button("Ver el mensaje de ahora") { previewStatus() })
+        content.addView(text("Dicen con palabras sencillas si el botón funciona, cuánta pila le queda y qué hay que hacer si algo falla. Los problemas se avisan aparte si duran más de ${com.julian.panicbutton.guardian.GuardianPolicy.PROBLEM_AFTER_MS/60_000} minutos, y enseguida si el móvil se queda sin batería. Si el móvil está apagado no puede enviar nada: por eso, si un día falta el mensaje, hay que llamar.",13f))
 
         content.addView(SwitchMaterial(this).apply {
             text="Confirmación hablada al recibir la alerta"; isChecked=store.voiceEnabled; isEnabled=!store.monitoringEnabled
@@ -105,7 +111,8 @@ class SettingsActivity:AppCompatActivity() {
         })
         content.addView(button("Probar voz y vibración, sin enviar avisos") { AlertFeedback.play(this,true,preview=true) })
         content.addView(button("Texto personal del SMS") { editEmergencyText() })
-        content.addView(text("Los SMS se intentan enviar a todos los contactos activos, independientemente de las llamadas. Solo se procesa la respuesta OK de un contacto de la alerta activa; no hay otros comandos por SMS.",13f))
+        content.addView(button("Domicilio, por si no hay ubicación") { editHomeAddress() })
+        content.addView(text("Los SMS se intentan enviar a todos los contactos activos, independientemente de las llamadas. Solo se procesa la respuesta VOY de un contacto de la alerta activa; no hay otros comandos por SMS.",13f))
 
         list=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL }; content.addView(list)
         content.addView(button("Ver todos los permisos declarados") { declaredPermissions() })
@@ -202,18 +209,91 @@ class SettingsActivity:AppCompatActivity() {
             .setPositiveButton("Guardar") { _,_-> store.emergencyText=input.text.toString(); render() }.show()
     }
 
-    /** v1.2.0: one of the existing contacts receives surveillance-problem SMS. Never adds a new number. */
+    /** v1.6.0: who gets the messages about the button. Only existing contacts; never adds a new number. */
     private fun chooseGuardian() {
-        val contacts=store.contacts().mapNotNull { c-> AlertMessage.normalizePhone(c.phone)?.let { c.copy(phone=it) } }
+        val contacts=store.contacts().mapNotNull { c-> AlertMessage.normalizePhone(c.phone)?.let { c.copy(phone=it) } }.distinctBy { it.phone }
         if(contacts.isEmpty()) { Toast.makeText(this,"Añade antes algún contacto en la pantalla principal",Toast.LENGTH_LONG).show(); return }
-        val labels=(listOf("Ninguno (desactivado)")+contacts.map { "${it.name} · ${it.phone}" }).toTypedArray()
-        val current=contacts.indexOfFirst { com.julian.panicbutton.alert.AcknowledgementPolicy.samePhone(it.phone,store.guardianPhone) }+1
-        AlertDialog.Builder(this).setTitle("Contacto responsable")
-            .setSingleChoiceItems(labels,current) { dialog,which->
-                store.guardianPhone=if(which==0) "" else contacts[which-1].phone
-                store.guardianState=com.julian.panicbutton.guardian.GuardianState()
-                render(); dialog.dismiss()
+        val current=GuardianNotifier.configuredPhones(store)
+        val checked=BooleanArray(contacts.size) { i-> current.any { com.julian.panicbutton.alert.AcknowledgementPolicy.samePhone(it,contacts[i].phone) } }
+        AlertDialog.Builder(this).setTitle("¿Quién recibe los mensajes?")
+            .setMultiChoiceItems(contacts.map { "${it.name} · ${it.phone}" }.toTypedArray(),checked) { _,which,on-> checked[which]=on }
+            .setNegativeButton("Cancelar",null)
+            .setPositiveButton("Guardar") { _,_->
+                GuardianNotifier.configure(this,contacts.filterIndexed { i,_-> checked[i] }.map { it.phone },store.statusPlan); render()
+            }.show()
+    }
+
+    private fun chooseStatusPlan() {
+        if(GuardianNotifier.configuredPhones(store).isEmpty()) { Toast.makeText(this,"Elige antes quién recibe los mensajes",Toast.LENGTH_LONG).show(); return }
+        val current=store.statusPlan
+        AlertDialog.Builder(this).setTitle("Mensaje para decir que todo va bien")
+            .setSingleChoiceItems(arrayOf("No enviar","Todos los días","Una vez a la semana"),current.frequency.ordinal) { dialog,which->
+                dialog.dismiss()
+                when(StatusFrequency.values()[which]) {
+                    StatusFrequency.OFF -> { if(current.enabled) confirmStatusPlan(current.copy(frequency=StatusFrequency.OFF)) }
+                    StatusFrequency.DAILY -> chooseStatusTime(current.copy(frequency=StatusFrequency.DAILY))
+                    StatusFrequency.WEEKLY -> chooseStatusDay(current.copy(frequency=StatusFrequency.WEEKLY))
+                }
             }.setNegativeButton("Cancelar",null).show()
+    }
+
+    private fun chooseStatusDay(plan:StatusPlan) {
+        val days=StatusPlan.WEEKDAYS.keys.toList()
+        AlertDialog.Builder(this).setTitle("¿Qué día?")
+            .setSingleChoiceItems(days.map { weekdayName(it).replaceFirstChar { c-> c.uppercase() } }.toTypedArray(),days.indexOf(plan.weekday)) { dialog,which->
+                dialog.dismiss(); chooseStatusTime(plan.copy(weekday=days[which]))
+            }.setNegativeButton("Cancelar",null).show()
+    }
+
+    private fun chooseStatusTime(plan:StatusPlan) {
+        android.app.TimePickerDialog(this,{ _,h,m-> confirmStatusPlan(plan.copy(hour=h,minute=m)) },plan.hour,plan.minute,true)
+            .apply { setTitle("¿A qué hora?") }.show()
+    }
+
+    private fun confirmStatusPlan(plan:StatusPlan) {
+        val count=GuardianNotifier.configuredPhones(store).size
+        val people="$count contacto${if(count==1) "" else "s"}"
+        val body=if(plan.enabled) PlainStatus.intro(store.alertOriginName,plan) else PlainStatus.goodbye(store.alertOriginName)
+        AlertDialog.Builder(this).setTitle(if(plan.enabled) "Enviar ${planText(plan)}" else "Dejar de enviar")
+            .setMessage("Ahora se enviará este SMS a $people para explicarlo:\n\n«$body»"+
+                if(plan.enabled) "\n\nCada mensaje puede tener coste. Solo salen con la vigilancia activada." else "")
+            .setNegativeButton("Cancelar",null)
+            .setPositiveButton("Guardar y enviar") { _,_-> GuardianNotifier.configure(this,GuardianNotifier.configuredPhones(store),plan); render() }.show()
+    }
+
+    /** Shows the exact text; it is only sent if the user says so. */
+    private fun previewStatus() {
+        val phones=GuardianNotifier.configuredPhones(store)
+        if(!store.monitoringEnabled) { Toast.makeText(this,"Activa antes la vigilancia para poder saber cómo está el botón",Toast.LENGTH_LONG).show(); return }
+        if(!com.julian.panicbutton.ble.ButtonHealthPolicy.healthVerifiedThisBoot(store.healthLastCheckedElapsed,store.healthLastCheckedBoot,
+                SystemClock.elapsedRealtime(),com.julian.panicbutton.alert.AlertRecord.bootCount(this))) {
+            Toast.makeText(this,"Aún se está comprobando el botón. Inténtalo en un minuto",Toast.LENGTH_LONG).show(); return
+        }
+        val body=PlainStatus.status(GuardianNotifier.facts(this,PlainStatus.kinds(store.healthIssueSignature.split("|"))))
+        AlertDialog.Builder(this).setTitle("Así está ahora").setMessage("«$body»")
+            .setNegativeButton("Cerrar",null)
+            .apply { if(phones.isNotEmpty()) setPositiveButton("Enviarlo ahora") { _,_->
+                val sent=phones.count { com.julian.panicbutton.sms.NoticeSms.send(this@SettingsActivity,it,body).isSuccess }
+                Toast.makeText(this@SettingsActivity,if(sent==phones.size) "Mensaje enviado al operador para $sent contacto${if(sent==1) "" else "s"}" else "Solo ha podido salir para $sent de ${phones.size}. Mira la cobertura y los permisos",Toast.LENGTH_LONG).show()
+            } }.show()
+    }
+
+    private fun weekdayName(day:Int)=when(day) { java.util.Calendar.WEDNESDAY->"miércoles"; java.util.Calendar.SATURDAY->"sábado"; else->StatusPlan.WEEKDAYS[day] ?: "" }
+    private fun planText(plan:StatusPlan)=when(plan.frequency) {
+        StatusFrequency.OFF->"sin mensaje periódico"
+        StatusFrequency.DAILY->"todos los días a las ${plan.time()}"
+        StatusFrequency.WEEKLY->"cada ${weekdayName(plan.weekday)} a las ${plan.time()}"
+    }
+
+    private fun editHomeAddress() {
+        val input=EditText(this).apply {
+            hint="Calle, número, piso y población"; setText(store.homeAddress)
+            filters=arrayOf(android.text.InputFilter.LengthFilter(120)); minLines=2
+        }
+        AlertDialog.Builder(this).setTitle("Domicilio")
+            .setMessage("Opcional. Solo se envía en una alerta si el móvil no consigue saber dónde está.")
+            .setView(input).setNegativeButton("Cancelar",null)
+            .setPositiveButton("Guardar") { _,_-> store.homeAddress=input.text.toString(); render() }.show()
     }
 
     private fun ensureChannels() {
@@ -233,12 +313,10 @@ class SettingsActivity:AppCompatActivity() {
             if(store.callsEnabled) append(" · llamadas: ${callOrigin ?: "pendiente"}")
             else append(" · llamadas desactivadas")
         }
-        val guardian=store.contacts().firstOrNull { com.julian.panicbutton.alert.AcknowledgementPolicy.samePhone(it.phone,store.guardianPhone) }
-        guardianSummary.text=when {
-            store.guardianPhone.isBlank() -> "Sin contacto responsable: los problemas solo se avisan en este teléfono"
-            guardian==null -> "El contacto responsable ya no está en la lista. Elige otro"
-            else -> "Responsable: ${guardian.name} · ${guardian.phone}"
-        }
+        val told=GuardianNotifier.configuredPhones(store)
+        guardianSummary.text=if(told.isEmpty()) "Nadie recibe mensajes: los problemas solo se ven en este teléfono" else
+            store.contacts().filter { c-> told.any { com.julian.panicbutton.alert.AcknowledgementPolicy.samePhone(it,c.phone) } }.joinToString(", ") { it.name }+
+                " · "+planText(store.statusPlan)+if(store.statusPlan.enabled && !store.monitoringEnabled) " · parado hasta que actives la vigilancia" else ""
         list.removeAllViews()
         val rows=SetupChecks.checks(this)
         summary.text="${rows.count { it.ok==true }} correctos · ${rows.count { it.ok==false }} pendientes · ${rows.count { it.ok==null }} informativos o por comprobar"

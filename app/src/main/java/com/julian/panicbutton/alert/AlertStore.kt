@@ -65,7 +65,15 @@ class AlertRecord(
     /** v1.2.0: contact that replied OK. Non-empty stops new cascade calls; SMS/location continue. */
     var acknowledgedBy: String = "",
     var acknowledgedPhone: String = "",
-    var acknowledgedAge: Long = -1L
+    var acknowledgedAge: Long = -1L,
+    /** v1.6.0: contacts already told that their reply was not a clear VOY (one answer each). */
+    val clarifiedPhones: MutableSet<String> = mutableSetOf(),
+    /** v1.6.0: rounds added because nobody confirmed; see CallCascade. */
+    var extraRounds: Int = 0,
+    /** v1.6.0: last "nobody has confirmed" voice notice given: 0 none, 1 still calling, 2 finished. */
+    var noAnswerStage: Int = 0,
+    val homeAddress: String = "",
+    var noLocationSent: Boolean = false
 ) {
     val acknowledged: Boolean get() = acknowledgedBy.isNotEmpty()
 
@@ -100,6 +108,10 @@ class AlertRecord(
     fun enqueueExcept(body: String, excludedPhone: String) {
         contacts.filterNot { AcknowledgementPolicy.samePhone(it.phone, excludedPhone) }
             .forEach { sms.add(SmsJob(UUID.randomUUID().toString(), it.name, it.phone, body, trackingOnly = true)) }
+    }
+
+    fun enqueueOnly(body: String, contact: PanicContact) {
+        sms.add(SmsJob(UUID.randomUUID().toString(), contact.name, contact.phone, body))
     }
 
     fun prepareInitial() {
@@ -167,6 +179,8 @@ class AlertStore(context: Context) {
         put("triggerHistory", JSONArray(a.triggerHistory.toList()))
         put("ackHint", a.ackHint); put("callbackPhone", a.callbackPhone); put("acknowledgedBy", a.acknowledgedBy)
         put("acknowledgedPhone", a.acknowledgedPhone); put("acknowledgedAge", a.acknowledgedAge)
+        put("clarified", JSONArray(a.clarifiedPhones.toList())); put("extraRounds", a.extraRounds); put("noAnswerStage", a.noAnswerStage)
+        put("homeAddress", a.homeAddress); put("noLocationSent", a.noLocationSent)
         put("contacts", JSONArray().apply { a.contacts.forEach { put(JSONObject().put("name", it.name).put("phone", it.phone)) } })
         put("sms", JSONArray().apply { a.sms.forEach { j -> put(JSONObject().apply {
             put("id", j.id); put("name", j.name); put("phone", j.phone); put("body", j.body)
@@ -202,8 +216,14 @@ class AlertStore(context: Context) {
             // Journals written by v1.1.x have none of these keys: no OK hint, not acknowledged.
             ackHint = o.optBoolean("ackHint", false),
             // Alerts saved before v1.5.2 have no number: keep the old "este telefono" wording.
-            callbackPhone = o.optString("callbackPhone", "")
+            callbackPhone = o.optString("callbackPhone", ""),
+            homeAddress = o.optString("homeAddress", "")
         )
+        val clarified = o.optJSONArray("clarified") ?: JSONArray()
+        for (n in 0 until clarified.length()) a.clarifiedPhones.add(clarified.getString(n))
+        a.extraRounds = o.optInt("extraRounds", 0); a.noAnswerStage = o.optInt("noAnswerStage", 0)
+        // An alert already open during the update must not get a late "no location" SMS.
+        a.noLocationSent = o.optBoolean("noLocationSent", true)
         a.callHangupRequested = o.optBoolean("callHangupRequested", false)
         a.callForeignSeen = o.optBoolean("callForeignSeen", false)
         a.acknowledgedBy = o.optString("acknowledgedBy", "")

@@ -5,12 +5,12 @@ import org.junit.Test
 
 class AcknowledgementPolicyTest {
     @Test fun okRepliesInTheUsualWaysAreAccepted() {
-        for (body in listOf("OK", "ok", "Ok.", " OK, voy", "Okey", "okay ya salgo", "Vale", "vale voy para alla", "¡OK!", "\"ok\""))
+        for (body in listOf("VOY", "Voy", "¡Voy!", "OK", "ok", "Ok.", " OK, voy", "Okey", "Vale", "vale voy", "¡OK!", "\"ok\"", "Voy\n", "OK \uD83D\uDC4D"))
             assertTrue(body, AcknowledgementPolicy.isAcknowledgement(body))
     }
 
     @Test fun anythingThatIsNotAClearOkKeepsTheCascade() {
-        for (body in listOf(null, "", "No ok", "No puedo", "Okupado", "Valencia", "Llamame", "¿Qué pasa?", "Voy", "kok"))
+        for (body in listOf(null, "", "No ok", "No puedo", "Okupado", "Valencia", "Llamame", "¿Qué pasa?", "kok", "Vale, no puedo ir", "Ok, ¿quién eres?", "ok?", "No voy", "Voy mañana", "okay ya salgo", "..."))
             assertFalse(body ?: "null", AcknowledgementPolicy.isAcknowledgement(body))
         assertFalse(AcknowledgementPolicy.isAcknowledgement("OK " + "x".repeat(200)))
     }

@@ -42,7 +42,7 @@ checks = {
     'storage file names unchanged': 'RuntimeStorage.preferences(context, "panic_settings")' in store
         and 'RuntimeStorage.preferences(context, "alert_journal_v3")' in journal,
     'new settings use new keys with defaults': all(k in store for k in
-        ['"auto_answer_v1", true', '"sms_ack_v1", true', '"cancel_notice_v1", true', '"guardian_phone_v1", ""']),
+        ['"auto_answer_v1", true', '"sms_ack_v1", true', '"cancel_notice_v1", true', '"guardian_phone_v1", ""', '"status_frequency_v1", "OFF"']),
     'old journals decode without new fields': 'o.optBoolean("ackHint", false)' in journal
         and 'o.optString("acknowledgedBy", "")' in journal,
     'new toggles do not reset consent': not re.search(r'(autoAnswerEnabled|smsAckEnabled|cancelNoticeEnabled)=v;[^\n]*smsConsent', settings_ui),
@@ -50,7 +50,7 @@ checks = {
     # --- 1. Auto-answer only during an active alert, never hangs up, no dialer role. ---
     'ANSWER_PHONE_CALLS declared': 'android.permission.ANSWER_PHONE_CALLS' in manifest,
     'auto-answer gated by active alert + setting': 'if (!alertActive || !store.autoAnswerEnabled' in auto,
-    'auto-answer ticks true only in OPEN branch': service.count('autoAnswer.tick(true)') == 1
+    'auto-answer only in the OPEN call phase': service.count('autoAnswer.tick(a.automating(this))') == 1 and 'autoAnswer.tick(true)' not in service
         and service.count('autoAnswer.tick(false)') == 2,
     'auto-answer lets it ring first': 'RING_BEFORE_ANSWER_MS = 3_000L' in auto,
     'auto-answer never hangs up': 'endCall' not in auto,
@@ -71,7 +71,7 @@ checks = {
     'reply needs OPEN alert and a contact of it': 'a.status != "OPEN"' in reply
         and 'AcknowledgementPolicy.matchContact(sender, a.contacts)' in reply,
     'reply respects the setting': 'if (!settings.smsAckEnabled) return' in reply,
-    'no command protocol besides OK': 'LLAMAME' not in reply + ack and 'CODIGO' not in reply + ack,
+    'no command protocol besides VOY/OK': 'LLAMAME' not in reply + ack and 'CODIGO' not in reply + ack,
     'OK stops only NEW calls': 'if (a.acknowledged) {' in cascade and 'a.callPhase = "ACKNOWLEDGED"' in cascade,
     'OK check runs after open-call bookkeeping': cascade.index('if (a.acknowledged) {') > cascade.index('val busy = runCatching { telecom.isInCall }'),
     'other contacts informed': 'a.enqueueExcept(AlertMessage.acknowledged(contact.name, a.test), contact.phone)' in reply,
@@ -82,7 +82,7 @@ checks = {
     'first SMS asks to insist when busy': 'si comunica, insiste' in message,
 
     # --- 3. Responsible contact. ---
-    'guardian disabled by default and must be a contact': 'store.contacts().any { c -> AcknowledgementPolicy.samePhone(c.phone, phone) }' in guardian,
+    'guardian disabled by default and must be a contact': 'store.contacts().any { c -> AcknowledgementPolicy.samePhone(c.phone, phone) }' in guardian and 'if (phones.isEmpty()) return' in guardian,
     'guardian evaluated from health check': 'GuardianNotifier.onHealth(this,critical.sorted())' in service,
     'guardian waits 15 min and reminds every 12 h': 'PROBLEM_AFTER_MS = 15 * 60_000L' in guardian_policy
         and 'REMINDER_AFTER_MS = 12 * 60 * 60_000L' in guardian_policy,

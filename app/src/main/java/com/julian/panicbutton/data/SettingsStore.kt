@@ -470,24 +470,68 @@ class SettingsStore(private val context: Context) {
         get() = prefs.getBoolean("cancel_notice_v1", true)
         set(value) { check(prefs.edit().putBoolean("cancel_notice_v1", value).commit()) { "No se pudo guardar el aviso de cancelación" } }
 
-    /** Responsible contact for surveillance problems. Empty = feature off (default). */
-    var guardianPhone: String
-        get() = prefs.getString("guardian_phone_v1", "") ?: ""
-        set(value) { check(prefs.edit().putString("guardian_phone_v1", value.trim().take(24)).commit()) { "No se pudo guardar el contacto responsable" } }
+    /** v1.6.0: contacts told about the button. The single contact of v1.3.0 is kept as the first one. */
+    var guardianPhones: List<String>
+        get() = (prefs.getString("guardian_phones_v2", null) ?: prefs.getString("guardian_phone_v1", "") ?: "")
+            .split("|").map { it.trim() }.filter { it.isNotEmpty() }
+        set(value) { check(prefs.edit().putString("guardian_phones_v2", value.map { it.trim().take(24) }.distinct().joinToString("|")).commit()) { "No se pudieron guardar los contactos" } }
 
-    var guardianState: com.julian.panicbutton.guardian.GuardianState
-        get() = com.julian.panicbutton.guardian.GuardianState(
-            prefs.getLong("guardian_problem_since_v1", -1L),
-            prefs.getBoolean("guardian_notified_open_v1", false),
-            prefs.getLong("guardian_last_notified_v1", -1L),
-            prefs.getLong("guardian_next_attempt_v1", -1L)
+    /** v1.6.0: daily or weekly status SMS; off by default. */
+    var statusPlan: com.julian.panicbutton.guardian.StatusPlan
+        get() = com.julian.panicbutton.guardian.StatusPlan(
+            com.julian.panicbutton.guardian.StatusFrequency.values().firstOrNull { it.name == prefs.getString("status_frequency_v1", "OFF") }
+                ?: com.julian.panicbutton.guardian.StatusFrequency.OFF,
+            prefs.getInt("status_weekday_v1", java.util.Calendar.MONDAY).coerceIn(1, 7),
+            prefs.getInt("status_hour_v1", 10).coerceIn(0, 23),
+            prefs.getInt("status_minute_v1", 0).coerceIn(0, 59)
         )
         set(value) {
-            check(prefs.edit().putLong("guardian_problem_since_v1", value.problemSinceWall)
-                .putBoolean("guardian_notified_open_v1", value.notifiedOpen)
-                .putLong("guardian_last_notified_v1", value.lastNotifiedWall)
-                .putLong("guardian_next_attempt_v1", value.nextAttemptWall).commit()) { "No se pudo guardar el estado del contacto responsable" }
+            check(prefs.edit().putString("status_frequency_v1", value.frequency.name).putInt("status_weekday_v1", value.weekday)
+                .putInt("status_hour_v1", value.hour).putInt("status_minute_v1", value.minute).commit()) { "No se pudo guardar el mensaje de estado" }
         }
+
+    var statusNextWall: Long
+        get() = prefs.getLong("status_next_wall_v1", -1L)
+        set(value) { check(prefs.edit().putLong("status_next_wall_v1", value).commit()) { "No se pudo guardar el mensaje de estado" } }
+
+    var guardianState: com.julian.panicbutton.guardian.GuardianState
+        get() = runCatching {
+            val o = JSONObject(prefs.getString("guardian_state_v2", "{}") ?: "{}")
+            val kinds = com.julian.panicbutton.guardian.ProblemKind.values().associateBy { it.name }
+            val since = o.optJSONObject("since") ?: JSONObject()
+            val notified = o.optJSONArray("notified") ?: JSONArray()
+            com.julian.panicbutton.guardian.GuardianState(
+                since.keys().asSequence().mapNotNull { k -> kinds[k]?.let { it to since.getLong(k) } }.toMap(),
+                (0 until notified.length()).mapNotNull { kinds[notified.getString(it)] }.toSet(),
+                o.optLong("last", -1L)
+            )
+        }.getOrDefault(com.julian.panicbutton.guardian.GuardianState())
+        set(value) {
+            val o = JSONObject().put("since", JSONObject().apply { value.since.forEach { (k, v) -> put(k.name, v) } })
+                .put("notified", JSONArray(value.notified.map { it.name })).put("last", value.lastNotifiedWall)
+            check(prefs.edit().putString("guardian_state_v2", o.toString()).commit()) { "No se pudo guardar el estado de los avisos" }
+        }
+
+    var guardianOutbox: List<com.julian.panicbutton.guardian.PendingNotice>
+        get() = runCatching {
+            val a = JSONArray(prefs.getString("guardian_outbox_v1", "[]") ?: "[]")
+            List(a.length()) { i -> a.getJSONObject(i).let { o ->
+                com.julian.panicbutton.guardian.PendingNotice(
+                    com.julian.panicbutton.guardian.PendingNotice.Kind.valueOf(o.getString("kind")),
+                    o.getString("phone"), o.getString("body"), o.getLong("next"), o.getLong("expires"))
+            } }
+        }.getOrDefault(emptyList())
+        set(value) {
+            val a = JSONArray()
+            value.forEach { a.put(JSONObject().put("kind", it.kind.name).put("phone", it.phone).put("body", it.body)
+                .put("next", it.nextWall).put("expires", it.expiresWall)) }
+            check(prefs.edit().putString("guardian_outbox_v1", a.toString()).commit()) { "No se pudieron guardar los avisos pendientes" }
+        }
+
+    /** v1.6.0: address written in the SMS when no position can be obtained. */
+    var homeAddress: String
+        get() = prefs.getString("home_address_v1", "") ?: ""
+        set(value) { prefs.edit().putString("home_address_v1", value.trim().take(120)).apply() }
 
     /** True after the responsible contact was told that surveillance was switched off. */
     var guardianDisarmNotified: Boolean

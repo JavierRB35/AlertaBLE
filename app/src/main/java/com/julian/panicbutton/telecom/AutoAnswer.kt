@@ -56,7 +56,7 @@ class AutoAnswer(private val context: Context) {
     @SuppressLint("MissingPermission")
     private fun callState(): Int? = runCatching { context.getSystemService(TelephonyManager::class.java)?.callState }.getOrNull()
 
-    /** Call once per service tick. [alertActive] = an alert is OPEN (real or PRUEBA). */
+    /** Call once per service tick. [alertActive] = an alert (real or PRUEBA) is OPEN and in its call phase (30 min after the last press). */
     @SuppressLint("MissingPermission")
     fun tick(alertActive: Boolean) {
         val now = SystemClock.elapsedRealtime()

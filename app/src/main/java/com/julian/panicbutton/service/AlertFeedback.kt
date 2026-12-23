@@ -16,7 +16,7 @@ object AlertFeedback {
     private val handler = Handler(Looper.getMainLooper())
     private val timeout = Runnable { stop() }
 
-    fun play(context: Context, test: Boolean, voice: Boolean = true, preview: Boolean = false) {
+    fun play(context: Context, test: Boolean, voice: Boolean = true, preview: Boolean = false, clip: Int? = null) {
         stop()
         previewActive = preview
         runCatching {
@@ -45,14 +45,14 @@ object AlertFeedback {
             p.setAudioAttributes(attributes)
             audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS).firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER }
                 ?.let { p.setPreferredDevice(it) }
-            context.resources.openRawResourceFd(if (test) R.raw.alerta_prueba else R.raw.alerta_recibida).use { fd ->
+            context.resources.openRawResourceFd(clip ?: if (test) R.raw.alerta_prueba else R.raw.alerta_recibida).use { fd ->
                 p.setDataSource(fd.fileDescriptor, fd.startOffset, fd.length)
             }
             p.setOnPreparedListener { if (player === it) runCatching { it.start() }.onFailure { stop() } }
             p.setOnCompletionListener { if (player === it) stop() }
             p.setOnErrorListener { _, _, _ -> stop(); true }
             p.prepareAsync()
-            handler.postDelayed(timeout, 7_000)
+            handler.postDelayed(timeout, 10_000)
         }.onFailure {
             stop()
             SettingsStore(context).log("No se pudo reproducir la voz. Los avisos continúan")

@@ -20,6 +20,7 @@ import com.julian.panicbutton.ble.BleScanner
 import com.julian.panicbutton.ble.ButtonHealthPolicy
 import com.julian.panicbutton.ble.PanicDeviceRegistry
 import com.julian.panicbutton.data.SettingsStore
+import com.julian.panicbutton.guardian.PlainStatus
 import com.julian.panicbutton.location.*
 import com.julian.panicbutton.sms.*
 import com.julian.panicbutton.telecom.AutoAnswer
@@ -181,7 +182,8 @@ class PanicService : Service() {
             // restricted to critical problems, so remove the obsolete channel after migration.
             runCatching { nm.deleteNotificationChannel("problems_v3") }
         }
-        fun issue(context:Context,message:String) {
+        /** [sound]=true rings again even if an older problem notification is still on screen. */
+        fun issue(context:Context,message:String,sound:Boolean=false) {
             val store=SettingsStore(context); store.status=message; store.log(message)
             ensureChannels(context)
             val nm=context.getSystemService(NotificationManager::class.java)
@@ -190,7 +192,7 @@ class PanicService : Service() {
                 .setSmallIcon(android.R.drawable.ic_dialog_alert).setColor(ContextCompat.getColor(context,R.color.status_problem))
                 .setContentTitle("AlertaBLE necesita atención")
                 .setContentText(message).setStyle(NotificationCompat.BigTextStyle().bigText(message))
-                .setCategory(NotificationCompat.CATEGORY_ERROR).setPriority(NotificationCompat.PRIORITY_HIGH).setOnlyAlertOnce(true)
+                .setCategory(NotificationCompat.CATEGORY_ERROR).setPriority(NotificationCompat.PRIORITY_HIGH).setOnlyAlertOnce(!sound)
                 .setVisibility(NotificationCompat.VISIBILITY_PRIVATE).setContentIntent(open).setAutoCancel(true).build()) }
         }
         fun triggerFromBle(context:Context,source:String) {
@@ -270,10 +272,11 @@ class PanicService : Service() {
                     current.automationUntilAge=maxOf(current.automationUntilAge, age+AlertPolicy.WINDOW_MS)
                     current.trackingUntilAge=maxOf(current.trackingUntilAge, age+AlertPolicy.TRACKING_WINDOW_MS)
                     current.followUpStarted=false
+                    current.extraRounds=0; current.noAnswerStage=0
                     current.plannedCallRounds += current.callRounds
                     // v1.2.0: a new press means help is still needed, so an earlier OK no longer stops calls.
                     if(current.acknowledged) {
-                        settings.log("Nueva pulsación tras el OK de ${current.acknowledgedBy} · se reanudan las llamadas")
+                        settings.log("Nueva pulsación tras la respuesta de ${current.acknowledgedBy} · se reanudan las llamadas")
                         current.clearAcknowledgement()
                         if(current.callPhase=="ACKNOWLEDGED") current.callPhase="READY"
                     }
@@ -310,7 +313,8 @@ class PanicService : Service() {
                 callMaxMs=com.julian.panicbutton.telecom.CallLimitPolicy.limitMs(settings.callMaxMinutes),
                 // Only invite an OK reply when this phone can actually read it.
                 ackHint=settings.smsAckEnabled && ContextCompat.checkSelfPermission(context,Manifest.permission.RECEIVE_SMS)==PackageManager.PERMISSION_GRANTED,
-                callbackPhone=AlertMessage.callbackPhone(settings.callOriginPhone,settings.smsOriginPhone)
+                callbackPhone=AlertMessage.callbackPhone(settings.callOriginPhone,settings.smsOriginPhone),
+                homeAddress=settings.homeAddress
             )
             a.lastTriggerAge=0L
             a.latestSource=source
@@ -610,7 +614,7 @@ class PanicService : Service() {
         if(store.autoAnswerEnabled && !has(Manifest.permission.ANSWER_PHONE_CALLS))
             advisory.add("falta permiso para contestar llamadas durante una alerta")
         if(store.smsAckEnabled && !has(Manifest.permission.RECEIVE_SMS))
-            advisory.add("falta permiso para leer las respuestas OK de los contactos")
+            advisory.add("falta permiso para leer las respuestas VOY de los contactos")
 
         val validContacts=store.contacts().filter { it.enabled }.mapNotNull { AlertMessage.normalizePhone(it.phone) }.distinct()
         if(validContacts.isEmpty()) critical.add("no hay destinatarios válidos y activos")
@@ -728,12 +732,14 @@ class PanicService : Service() {
                 if(previous.isNotEmpty()) store.log("Supervisión: las incidencias críticas detectables se han resuelto")
                 runCatching { nm?.cancel(PROBLEM_NOTIFICATION_ID) }
             } else {
-                issue(this,"Vigilancia comprometida: ${critical.take(3).joinToString(". ")}${if(critical.size>3) ". Revisa Configuración" else ""}")
+                issue(this,"Vigilancia comprometida: ${critical.take(3).joinToString(". ")}${if(critical.size>3) ". Revisa Configuración" else ""}",
+                    // v1.6.0: a different problem must be heard. Texts with minutes change all the time, kinds do not.
+                    sound=previous.isNotEmpty() && (PlainStatus.kinds(critical)-PlainStatus.kinds(previous.split("|"))).isNotEmpty())
             }
         }
         // v1.2.0: a persistent critical problem is also reported by SMS to the responsible contact.
         runCatching { com.julian.panicbutton.guardian.GuardianNotifier.onHealth(this,critical.sorted()) }
-            .onFailure { store.log("No se pudo evaluar el aviso al contacto responsable (${it.javaClass.simpleName})") }
+            .onFailure { store.log("No se pudo evaluar el aviso a la familia (${it.javaClass.simpleName})") }
     }
 
     private fun step() {
@@ -865,8 +871,25 @@ class PanicService : Service() {
             }
             if(searching) collectTick(a)
             // Answer a call back before the cascade decides whether the line is free.
-            autoAnswer.tick(true)
+            // Only in the 30 min call phase: afterwards strangers must not be put on speaker for 2 h.
+            autoAnswer.tick(a.automating(this))
             cascade.tick(a)
+            // v1.6.0: contacts read "Buscando ubicacion"; tell them once when it has not been found.
+            if(!a.noLocationSent && a.automating(this) && (a.lastLocationLat!=null || age>=LocationPolicy.FINAL_DEADLINE_MS)) {
+                a.noLocationSent=true
+                if(a.lastLocationLat==null) {
+                    a.enqueue(AlertMessage.noLocation(a.test,a.homeAddress,a.callbackPhone))
+                    store.log("Sin ubicación por ahora; se avisa a los contactos")
+                }
+            }
+            // v1.6.0: the person hears that nobody has confirmed yet (1) or that calls have ended (2).
+            if(!a.test && a.ackHint && !a.acknowledged && a.callsEnabled && a.callPhase=="EXHAUSTED") {
+                val stage=if(a.extraRounds<CallCascade.MAX_EXTRA_ROUNDS) 1 else 2
+                if(a.noAnswerStage<stage) {
+                    a.noAnswerStage=stage
+                    AlertFeedback.play(this,false,a.voiceEnabled,clip=if(stage==1) R.raw.nadie_confirma else R.raw.nadie_final)
+                }
+            }
             journal.save(a)
             if(!a.escalationShown && age>120_000) {
                 a.escalationShown=true; journal.save(a)

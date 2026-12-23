@@ -100,11 +100,11 @@ object SetupChecks {
             Manifest.permission.ANSWER_PHONE_CALLS,s.callsEnabled && s.callMaxMinutes>0)
         // v1.2.0 enhancements: shown as pending when enabled but not granted; never part of criticalStatus().
         permission("answer_calls","Contestar llamadas durante una alerta",Manifest.permission.ANSWER_PHONE_CALLS,s.autoAnswerEnabled)
-        permission("receive_sms","Leer respuestas OK de los contactos",Manifest.permission.RECEIVE_SMS,s.smsAckEnabled)
-        val guardian=com.julian.panicbutton.guardian.GuardianNotifier.configuredPhone(s)
-        rows.add(SetupCheck("guardian","Contacto responsable",if(guardian!=null) true else null,
-            if(guardian!=null) "Recibirá un SMS si la vigilancia queda comprometida o se desactiva"
-            else "Sin configurar. Los problemas de vigilancia solo se avisan en este teléfono","guardian",if(guardian!=null) "Cambiar" else "Elegir"))
+        permission("receive_sms","Leer respuestas VOY de los contactos",Manifest.permission.RECEIVE_SMS,s.smsAckEnabled)
+        val guardian=com.julian.panicbutton.guardian.GuardianNotifier.configuredPhones(s)
+        rows.add(SetupCheck("guardian","Mensajes para la familia",if(guardian.isNotEmpty()) true else null,
+            if(guardian.isNotEmpty()) "${guardian.size} contacto${if(guardian.size==1) "" else "s"} recibirá${if(guardian.size==1) "" else "n"} un SMS si algo falla${if(s.statusPlan.enabled) ", y el mensaje de que todo va bien" else ". Sin mensaje diario ni semanal"}"
+            else "Sin configurar. Los problemas de vigilancia solo se avisan en este teléfono","guardian",if(guardian.isNotEmpty()) "Cambiar" else "Elegir"))
         rows.add(SetupCheck("system_phone","Aplicación Teléfono habitual",null,
             if(!s.callsEnabled) "Llamadas desactivadas" else "Android/Samsung gestiona la pantalla, respuesta y finalización. Alerta BLE realizará ${s.callRounds} ronda${if(s.callRounds==1) "" else "s"} y no necesita ser la aplicación Teléfono predeterminada"))
         val canCheckCallSim=has(c,Manifest.permission.READ_PHONE_STATE)

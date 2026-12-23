@@ -12,7 +12,7 @@ checks = {
     'number written when valid': '"Llama al $phone"' in msg and 'val phone = normalizePhone(callbackPhone)' in msg,
     'old wording only as fallback': msg.count('"Llama a este telefono"') == 1 and 'Llama a este telefono.' not in msg,
     'first SMS uses it': '${callLine(callbackPhone)}; si comunica, insiste.' in msg,
-    'location SMS use it': msg.count('${callLine(callbackPhone)}.') == 2,
+    'location SMS use it': msg.count('${callLine(callbackPhone)}.') == 3,
     'call origin preferred over SMS origin': 'normalizePhone(callOrigin) ?: normalizePhone(smsOrigin)' in msg,
     'captured at alert creation': 'callbackPhone=AlertMessage.callbackPhone(settings.callOriginPhone,settings.smsOriginPhone)' in service,
     'persisted and migrated': 'put("callbackPhone", a.callbackPhone)' in store and 'o.optString("callbackPhone", "")' in store,

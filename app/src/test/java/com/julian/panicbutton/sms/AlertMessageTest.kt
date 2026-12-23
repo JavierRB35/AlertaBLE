@@ -41,8 +41,8 @@ class AlertMessageTest {
         assertTrue(AlertMessage.initial("Botón",false).contains("si comunica, insiste"))
     }
     @Test fun okHintOnlyWhenRepliesCanBeRead() {
-        assertTrue(AlertMessage.initial("Botón",false,ackHint=true).contains("responde OK"))
-        assertFalse(AlertMessage.initial("Botón",false,ackHint=false).contains("OK"))
+        assertTrue(AlertMessage.initial("Botón",false,ackHint=true).contains("responde solo VOY"))
+        assertFalse(AlertMessage.initial("Botón",false,ackHint=false).contains("VOY"))
         assertTrue(AlertMessage.initial("Botón",false,retriggered=true,ackHint=true).startsWith("ALERTA REITERADA"))
     }
     @Test fun alertSmsWritesTheNumberToCallBack() {
@@ -68,7 +68,15 @@ class AlertMessageTest {
         assertTrue(AlertMessage.cancelled(false,"21:05").contains("CANCELADO"))
         assertTrue(AlertMessage.cancelled(true,"21:05").startsWith("PRUEBA"))
         val ack=AlertMessage.acknowledged("Ana\nLópez",false)
-        assertTrue(ack.contains("Ana López ha respondido OK")); assertFalse(ack.contains("\n"))
+        assertTrue(ack.contains("Ana López ha dicho que va")); assertFalse(ack.contains("\n"))
         assertTrue(AlertMessage.acknowledged("",true).startsWith("PRUEBA"))
+    }
+
+    @Test fun noLocationSaysTheHomeAddressOnlyWhenWritten() {
+        val home=AlertMessage.noLocation(false,"Calle Mayor 3\nMadrid","612345678")
+        assertTrue(home.startsWith("ALERTA.")); assertTrue(home.contains("Su casa esta en: Calle Mayor 3 Madrid.")); assertTrue(home.contains("Llama al 612345678"))
+        assertFalse(AlertMessage.noLocation(false,"","612345678").contains("casa"))
+        assertTrue(AlertMessage.noLocation(true,"","").startsWith("PRUEBA"))
+        assertTrue(AlertMessage.replyNotUnderstood(true).startsWith("PRUEBA"))
     }
 }
