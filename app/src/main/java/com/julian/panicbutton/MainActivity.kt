@@ -143,8 +143,7 @@ class MainActivity : AppCompatActivity() {
                         java.text.SimpleDateFormat("HH:mm",java.util.Locale.getDefault()).format(java.util.Date(a.createdWall+relativeAge))
                     }
                 }.joinToString(", ")
-                val activationSummary="Activaciones: ${1+a.retriggerCount}" + (if(activationTimes.isNotEmpty()) " · $activationTimes" else "") +
-                    (if(a.acknowledged) "\nAtendida: ${a.acknowledgedBy} ha dicho que va · sin más llamadas automáticas" else "")
+                val activationSummary="Activaciones: ${1+a.retriggerCount}" + (if(activationTimes.isNotEmpty()) " · $activationTimes" else "")
                 "Alerta · ${a.latestSource} · $phase\n$activationSummary\n" + a.contacts.joinToString("\n") { c ->
                     val jobs = a.sms.filter { it.phone == c.phone }
                     "${c.name} · primer aviso: ${jobs.firstOrNull()?.detail ?: "Aviso pendiente"}" +
@@ -481,7 +480,6 @@ class MainActivity : AppCompatActivity() {
     private fun requestEnhancementPermissionsOnce() {
         val wanted = buildList {
             if (store.autoAnswerEnabled) add(Manifest.permission.ANSWER_PHONE_CALLS)
-            if (store.smsAckEnabled) add(Manifest.permission.RECEIVE_SMS)
         }.filter { !SetupChecks.has(this, it) && !store.asked(it) }
         if (wanted.isEmpty()) return
         wanted.forEach { store.markAsked(it) }

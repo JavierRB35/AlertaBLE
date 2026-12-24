@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""v1.6.0: family messages, strict VOY reply, extra rounds and pinned CI actions."""
+"""v1.6.0: family messages and pinned CI actions."""
 from pathlib import Path
 import re
 
@@ -7,7 +7,6 @@ root = Path(__file__).resolve().parents[1]
 src = root / 'app/src/main/java/com/julian/panicbutton'
 read = lambda rel: (src / rel).read_text(encoding='utf-8')
 service, notifier, policy = read('service/PanicService.kt'), read('guardian/GuardianNotifier.kt'), read('guardian/GuardianPolicy.kt')
-ack, reply, cascade = read('alert/AcknowledgementPolicy.kt'), read('sms/SmsReplyReceiver.kt'), read('telecom/CallCascade.kt')
 plain = read('guardian/PlainStatus.kt')
 workflows = '\n'.join(p.read_text(encoding='utf-8') for p in (root / '.github/workflows').glob('*.yml'))
 health = notifier.split('fun onHealth(')[1].split('/** Tries what is waiting')[0]
@@ -19,11 +18,6 @@ unmapped = [t for t in fixed if not any(t.startswith(p) for p in prefixes)]
 
 checks = {
     'every fixed problem has a plain text': len(fixed) >= 15 and not unmapped,
-    'whole message must be an accepted word': 'words.all { it in accepted }' in ack,
-    'unclear replies answered once and never stop calls': 'a.clarifiedPhones.add(contact.phone)' in reply
-        and 'acknowledgedBy' not in reply.split('private fun handleOther')[1].split('private fun handleOk')[0],
-    'extra rounds bounded, real alerts only, stoppable': '!a.test && a.ackHint && a.extraRounds < MAX_EXTRA_ROUNDS' in cascade
-        and 'MAX_EXTRA_ROUNDS = 2' in cascade,
     'state saved before sending': health.index('store.guardianOutbox = box') < health.index('flush(context, nowWall)'),
     'no all-is-well during an alert or without signal': '!alertOpen(context)' in health and 'everyButtonHeard(context, store)' in health,
     'phone battery told at once': 'if (kind == ProblemKind.PHONE_BATTERY) 0L' in policy,

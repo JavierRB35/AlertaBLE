@@ -58,26 +58,13 @@ class AlertRecord(
     var callHangupRequested: Boolean = false,
     /** An incoming call rang while our call was open; never auto-hang-up this token. */
     var callForeignSeen: Boolean = false,
-    /** v1.3.0: the first SMS invited contacts to reply OK (only when replies can be read). */
-    val ackHint: Boolean = false,
     /** v1.5.2: number written in the SMS for contacts to call back; "" = "este telefono". */
     val callbackPhone: String = "",
-    /** v1.2.0: contact that replied OK. Non-empty stops new cascade calls; SMS/location continue. */
-    var acknowledgedBy: String = "",
-    var acknowledgedPhone: String = "",
-    var acknowledgedAge: Long = -1L,
-    /** v1.6.0: contacts already told that their reply was not a clear VOY (one answer each). */
-    val clarifiedPhones: MutableSet<String> = mutableSetOf(),
-    /** v1.6.0: rounds added because nobody confirmed; see CallCascade. */
-    var extraRounds: Int = 0,
-    /** v1.6.0: last "nobody has confirmed" voice notice given: 0 none, 1 still calling, 2 finished. */
-    var noAnswerStage: Int = 0,
+    /** v1.7.0: the person already heard that the calls have ended. */
+    var callsEndedSaid: Boolean = false,
     val homeAddress: String = "",
     var noLocationSent: Boolean = false
 ) {
-    val acknowledged: Boolean get() = acknowledgedBy.isNotEmpty()
-
-    fun clearAcknowledgement() { acknowledgedBy = ""; acknowledgedPhone = ""; acknowledgedAge = -1L }
     fun age(context: Context): Long = AlertPolicy.age(
         createdWall, createdElapsed, boot,
         System.currentTimeMillis(), SystemClock.elapsedRealtime(), bootCount(context)
@@ -104,20 +91,10 @@ class AlertRecord(
         contacts.forEach { sms.add(SmsJob(UUID.randomUUID().toString(), it.name, it.phone, body, trackingOnly=trackingOnly)) }
     }
 
-    /** Queue [body] for every alert contact except [excludedPhone]; follow-up messages may be sent during the 2 h phase. */
-    fun enqueueExcept(body: String, excludedPhone: String) {
-        contacts.filterNot { AcknowledgementPolicy.samePhone(it.phone, excludedPhone) }
-            .forEach { sms.add(SmsJob(UUID.randomUUID().toString(), it.name, it.phone, body, trackingOnly = true)) }
-    }
-
-    fun enqueueOnly(body: String, contact: PanicContact) {
-        sms.add(SmsJob(UUID.randomUUID().toString(), contact.name, contact.phone, body))
-    }
-
     fun prepareInitial() {
         if (initialQueued || status !in setOf("OPEN", "COUNTDOWN")) return
         status = "OPEN"
-        enqueue(AlertMessage.initial(source, test, emergencyText, retriggered, ackHint, callbackPhone))
+        enqueue(AlertMessage.initial(source, test, emergencyText, retriggered, callbackPhone))
         initialQueued = true
     }
 
@@ -177,9 +154,7 @@ class AlertStore(context: Context) {
         put("followUpStarted", a.followUpStarted); put("plannedCallRounds", a.plannedCallRounds)
         put("latestSource", a.latestSource)
         put("triggerHistory", JSONArray(a.triggerHistory.toList()))
-        put("ackHint", a.ackHint); put("callbackPhone", a.callbackPhone); put("acknowledgedBy", a.acknowledgedBy)
-        put("acknowledgedPhone", a.acknowledgedPhone); put("acknowledgedAge", a.acknowledgedAge)
-        put("clarified", JSONArray(a.clarifiedPhones.toList())); put("extraRounds", a.extraRounds); put("noAnswerStage", a.noAnswerStage)
+        put("callbackPhone", a.callbackPhone); put("callsEndedSaid", a.callsEndedSaid)
         put("homeAddress", a.homeAddress); put("noLocationSent", a.noLocationSent)
         put("contacts", JSONArray().apply { a.contacts.forEach { put(JSONObject().put("name", it.name).put("phone", it.phone)) } })
         put("sms", JSONArray().apply { a.sms.forEach { j -> put(JSONObject().apply {
@@ -213,22 +188,15 @@ class AlertStore(context: Context) {
             retriggered = o.optBoolean("retriggered", false),
             // Alerts persisted by v1.1.9 or earlier had no cap: keep that behaviour on upgrade.
             callMaxMs = o.optLong("callMaxMs", 0L).coerceAtLeast(0L),
-            // Journals written by v1.1.x have none of these keys: no OK hint, not acknowledged.
-            ackHint = o.optBoolean("ackHint", false),
             // Alerts saved before v1.5.2 have no number: keep the old "este telefono" wording.
             callbackPhone = o.optString("callbackPhone", ""),
             homeAddress = o.optString("homeAddress", "")
         )
-        val clarified = o.optJSONArray("clarified") ?: JSONArray()
-        for (n in 0 until clarified.length()) a.clarifiedPhones.add(clarified.getString(n))
-        a.extraRounds = o.optInt("extraRounds", 0); a.noAnswerStage = o.optInt("noAnswerStage", 0)
+        a.callsEndedSaid = o.optBoolean("callsEndedSaid", false)
         // An alert already open during the update must not get a late "no location" SMS.
         a.noLocationSent = o.optBoolean("noLocationSent", true)
         a.callHangupRequested = o.optBoolean("callHangupRequested", false)
         a.callForeignSeen = o.optBoolean("callForeignSeen", false)
-        a.acknowledgedBy = o.optString("acknowledgedBy", "")
-        a.acknowledgedPhone = o.optString("acknowledgedPhone", "")
-        a.acknowledgedAge = o.optLong("acknowledgedAge", -1L)
         a.status = o.optString("status", "OPEN")
         if (a.status == "ACKNOWLEDGED") a.status = "CANCELLED" // Migration from the old SMS-acknowledgement model.
         a.locationMessages = o.optInt("locationMessages"); a.locationDone = o.optBoolean("locationDone")
@@ -238,6 +206,7 @@ class AlertStore(context: Context) {
         if (o.has("lastLocationAccuracyM") && !o.isNull("lastLocationAccuracyM")) a.lastLocationAccuracyM = o.optDouble("lastLocationAccuracyM").toFloat()
         a.lastLocationSentAge = o.optLong("lastLocationSentAge", -1L)
         a.callIndex = o.optInt("callIndex"); a.callPhase = o.optString("callPhase", "READY")
+        if (a.callPhase == "ACKNOWLEDGED") a.callPhase = "READY" // Alert open while updating from v1.2–v1.6.
         a.callSinceAge = o.optLong("callSince"); a.callToken = o.optString("callToken")
         a.callDetail = o.optString("callDetail"); a.escalationShown = o.optBoolean("escalation")
         a.feedbackIssued = o.optBoolean("feedbackIssued", true)

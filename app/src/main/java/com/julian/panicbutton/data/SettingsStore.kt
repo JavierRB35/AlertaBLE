@@ -260,7 +260,10 @@ class SettingsStore(private val context: Context) {
 
     var monitoringEnabled: Boolean
         get() = prefs.getBoolean("monitoring_v3", false)
-        set(value) { check(prefs.edit().putBoolean("monitoring_v3", value).commit()) }
+        set(value) {
+            check(prefs.edit().putBoolean("monitoring_v3", value).commit())
+            runCatching { com.julian.panicbutton.widget.HelpWidget.refresh(context) }
+        }
 
     /** v1.3.1: wall time of the last full PRUEBA started from this phone; 0 = none recorded. */
     var lastFullTestWall: Long
@@ -459,11 +462,6 @@ class SettingsStore(private val context: Context) {
     var autoAnswerEnabled: Boolean
         get() = prefs.getBoolean("auto_answer_v1", true)
         set(value) { check(prefs.edit().putBoolean("auto_answer_v1", value).commit()) { "No se pudo guardar la respuesta automática" } }
-
-    /** Stop new cascade calls when an alert contact replies OK by SMS. Needs RECEIVE_SMS. */
-    var smsAckEnabled: Boolean
-        get() = prefs.getBoolean("sms_ack_v1", true)
-        set(value) { check(prefs.edit().putBoolean("sms_ack_v1", value).commit()) { "No se pudo guardar la respuesta OK" } }
 
     /** Tell the contacts that the alert was cancelled on the phone. */
     var cancelNoticeEnabled: Boolean

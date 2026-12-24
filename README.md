@@ -1,4 +1,4 @@
-# AlertaBLE v1.6.0
+# AlertaBLE v1.7.0
 
 Primera versión estable para uso personal de **Alerta BLE** sobre el entorno AndroidIDE-Rv2 validado del proyecto.
 
@@ -36,6 +36,14 @@ Para cada Shelly nuevo conviene ejecutar una vez **Comprobar baliza + buzzer She
 - `build-on-phone.sh` elimina `app/build` antes de compilar para impedir que se reutilicen artefactos antiguos.
 - Tras compilar, usa el AAPT2 de AndroidIDE para leer el APK real y exige `versionCode 120` y `versionName 1.2.0`.
 - Si el APK no contiene exactamente esos metadatos, el script termina con error y **no lo copia a Descargas**.
+
+## Novedades v1.7.0 — botón de ayuda en la pantalla de inicio
+
+- **Widget «Pedir ayuda»**: tres toques seguidos (hasta 4 s entre cada uno) inician la misma ALERTA real que el botón físico. Uno o dos toques no hacen nada.
+- Con la vigilancia desactivada se ve gris, «Ayuda apagada», y solo abre la app: nunca envía una PRUEBA.
+- Se añade desde **Configuración → Botón de ayuda en la pantalla de inicio**.
+- **Se retira la respuesta VOY** y el permiso de recibir SMS: Play Protect bloqueaba la instalación por ese permiso. Los contactos ya no pueden parar las llamadas por SMS; se cancelan en el móvil.
+- También desaparecen las rondas extra. Al terminar las llamadas, el móvil lo dice por voz y recuerda que se puede pulsar otra vez.
 
 ## Novedades v1.6.0 — mensajes para la familia y respuesta VOY
 

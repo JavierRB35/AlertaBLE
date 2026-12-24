@@ -16,7 +16,7 @@ checks = {
     'call origin preferred over SMS origin': 'normalizePhone(callOrigin) ?: normalizePhone(smsOrigin)' in msg,
     'captured at alert creation': 'callbackPhone=AlertMessage.callbackPhone(settings.callOriginPhone,settings.smsOriginPhone)' in service,
     'persisted and migrated': 'put("callbackPhone", a.callbackPhone)' in store and 'o.optString("callbackPhone", "")' in store,
-    'repeat press and location use the record': 'current.ackHint,current.callbackPhone' in service and 'a.latestSource,a.callbackPhone' in service,
+    'repeat press and location use the record': 'current.emergencyText,true,current.callbackPhone' in service and 'a.latestSource,a.callbackPhone' in service,
 }
 failed = [n for n, ok in checks.items() if not ok]
 for n, ok in checks.items():

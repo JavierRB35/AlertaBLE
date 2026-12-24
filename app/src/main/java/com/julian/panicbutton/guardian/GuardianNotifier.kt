@@ -3,7 +3,7 @@ package com.julian.panicbutton.guardian
 import android.content.Context
 import android.os.BatteryManager
 import android.os.SystemClock
-import com.julian.panicbutton.alert.AcknowledgementPolicy
+import com.julian.panicbutton.alert.PhoneMatch
 import com.julian.panicbutton.alert.AlertRecord
 import com.julian.panicbutton.alert.AlertStore
 import com.julian.panicbutton.ble.ButtonHealthPolicy
@@ -20,7 +20,7 @@ object GuardianNotifier {
     /** Chosen contacts must still be configured contacts; otherwise nothing is sent to them. */
     fun configuredPhones(store: SettingsStore): List<String> =
         store.guardianPhones.mapNotNull { AlertMessage.normalizePhone(it) }
-            .filter { phone -> store.contacts().any { c -> AcknowledgementPolicy.samePhone(c.phone, phone) } }.distinct()
+            .filter { phone -> store.contacts().any { c -> PhoneMatch.samePhone(c.phone, phone) } }.distinct()
 
     fun facts(context: Context, problems: Set<ProblemKind>): StatusFacts {
         val store = SettingsStore(context)
@@ -85,7 +85,7 @@ object GuardianNotifier {
         val allowed = store.contacts().map { it.phone }
         val rest = GuardianOutbox.flush(box, nowWall) { n ->
             // A contact deleted meanwhile gets nothing more.
-            allowed.none { AcknowledgementPolicy.samePhone(it, n.phone) } || NoticeSms.send(context, n.phone, n.body).isSuccess
+            allowed.none { PhoneMatch.samePhone(it, n.phone) } || NoticeSms.send(context, n.phone, n.body).isSuccess
         }
         if (rest != box) store.guardianOutbox = rest
     }

@@ -100,7 +100,6 @@ object SetupChecks {
             Manifest.permission.ANSWER_PHONE_CALLS,s.callsEnabled && s.callMaxMinutes>0)
         // v1.2.0 enhancements: shown as pending when enabled but not granted; never part of criticalStatus().
         permission("answer_calls","Contestar llamadas durante una alerta",Manifest.permission.ANSWER_PHONE_CALLS,s.autoAnswerEnabled)
-        permission("receive_sms","Leer respuestas VOY de los contactos",Manifest.permission.RECEIVE_SMS,s.smsAckEnabled)
         val guardian=com.julian.panicbutton.guardian.GuardianNotifier.configuredPhones(s)
         rows.add(SetupCheck("guardian","Mensajes para la familia",if(guardian.isNotEmpty()) true else null,
             if(guardian.isNotEmpty()) "${guardian.size} contacto${if(guardian.size==1) "" else "s"} recibirá${if(guardian.size==1) "" else "n"} un SMS si algo falla${if(s.statusPlan.enabled) ", y el mensaje de que todo va bien" else ". Sin mensaje diario ni semanal"}"

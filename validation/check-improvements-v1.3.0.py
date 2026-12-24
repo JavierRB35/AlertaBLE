@@ -16,8 +16,6 @@ manifest = (root / 'app/src/main/AndroidManifest.xml').read_text()
 service = read('service/PanicService.kt')
 cascade = read('telecom/CallCascade.kt')
 auto = read('telecom/AutoAnswer.kt')
-reply = read('sms/SmsReplyReceiver.kt')
-ack = read('alert/AcknowledgementPolicy.kt')
 journal = read('alert/AlertStore.kt')
 message = read('sms/AlertMessage.kt')
 store = read('data/SettingsStore.kt')
@@ -31,7 +29,6 @@ build_script = (root / 'build-on-phone.sh').read_text()
 
 ns = '{http://schemas.android.com/apk/res/android}'
 app = ET.fromstring(manifest).find('application')
-receiver = next((n for n in app if n.get(ns + 'name') == '.sms.SmsReplyReceiver'), None)
 
 v11_keys = ['"contacts"', '"approved_devices_v2"', '"call_rounds_v5"', '"trigger_events_v5"', '"voice_v4"',
             '"emergency_text_v4"', '"sms_consent"', '"alert_origin_name_v1"', '"sms_origin_phone_v1"', '"call_origin_phone_v1"']
@@ -42,10 +39,10 @@ checks = {
     'storage file names unchanged': 'RuntimeStorage.preferences(context, "panic_settings")' in store
         and 'RuntimeStorage.preferences(context, "alert_journal_v3")' in journal,
     'new settings use new keys with defaults': all(k in store for k in
-        ['"auto_answer_v1", true', '"sms_ack_v1", true', '"cancel_notice_v1", true', '"guardian_phone_v1", ""', '"status_frequency_v1", "OFF"']),
-    'old journals decode without new fields': 'o.optBoolean("ackHint", false)' in journal
-        and 'o.optString("acknowledgedBy", "")' in journal,
-    'new toggles do not reset consent': not re.search(r'(autoAnswerEnabled|smsAckEnabled|cancelNoticeEnabled)=v;[^\n]*smsConsent', settings_ui),
+        ['"auto_answer_v1", true', '"cancel_notice_v1", true', '"guardian_phone_v1", ""', '"status_frequency_v1", "OFF"']),
+    'old journals decode without new fields': 'o.optBoolean("callsEndedSaid", false)' in journal
+        and 'if (a.callPhase == "ACKNOWLEDGED") a.callPhase = "READY"' in journal,
+    'new toggles do not reset consent': not re.search(r'(autoAnswerEnabled|cancelNoticeEnabled)=v;[^\n]*smsConsent', settings_ui),
 
     # --- 1. Auto-answer only during an active alert, never hangs up, no dialer role. ---
     'ANSWER_PHONE_CALLS declared': 'android.permission.ANSWER_PHONE_CALLS' in manifest,
@@ -63,26 +60,15 @@ checks = {
         and auto.index('lastAnswerAttemptElapsed = now') < auto.index('acceptRingingCall()'),
     'still no InCallService / dialer role': 'InCallService' not in manifest and 'ROLE_DIALER' not in service + auto,
 
-    # --- 5. OK reply: only from a contact of the OPEN alert; protected receiver. ---
-    'RECEIVE_SMS declared': 'android.permission.RECEIVE_SMS' in manifest,
-    'reply receiver protected by BROADCAST_SMS': receiver is not None
-        and receiver.get(ns + 'permission') == 'android.permission.BROADCAST_SMS'
-        and receiver.get(ns + 'directBootAware') == 'true',
-    'reply needs OPEN alert and a contact of it': 'a.status != "OPEN"' in reply
-        and 'AcknowledgementPolicy.matchContact(sender, a.contacts)' in reply,
-    'reply respects the setting': 'if (!settings.smsAckEnabled) return' in reply,
-    'no command protocol besides VOY/OK': 'LLAMAME' not in reply + ack and 'CODIGO' not in reply + ack,
-    'OK stops only NEW calls': 'if (a.acknowledged) {' in cascade and 'a.callPhase = "ACKNOWLEDGED"' in cascade,
-    'OK check runs after open-call bookkeeping': cascade.index('if (a.acknowledged) {') > cascade.index('val busy = runCatching { telecom.isInCall }'),
-    'other contacts informed': 'a.enqueueExcept(AlertMessage.acknowledged(contact.name, a.test), contact.phone)' in reply,
-    'new press clears OK': 'current.clearAcknowledgement()' in service,
-    'OK hint only when replies readable': 'ackHint=settings.smsAckEnabled && ContextCompat.checkSelfPermission(context,Manifest.permission.RECEIVE_SMS)' in service,
+    # --- 5. v1.7.0: replies are no longer read. RECEIVE_SMS made Play Protect block the APK. ---
+    'incoming SMS are never read': 'RECEIVE_SMS' not in manifest and 'READ_SMS' not in manifest and 'SMS_RECEIVED' not in manifest,
+    'no text asks for a reply': not any(w in message + settings_ui + cascade for w in ('VOY', 'responde')),
 
     # --- SMS text. ---
     'first SMS asks to insist when busy': 'si comunica, insiste' in message,
 
     # --- 3. Responsible contact. ---
-    'guardian disabled by default and must be a contact': 'store.contacts().any { c -> AcknowledgementPolicy.samePhone(c.phone, phone) }' in guardian and 'if (phones.isEmpty()) return' in guardian,
+    'guardian disabled by default and must be a contact': 'store.contacts().any { c -> PhoneMatch.samePhone(c.phone, phone) }' in guardian and 'if (phones.isEmpty()) return' in guardian,
     'guardian evaluated from health check': 'GuardianNotifier.onHealth(this,critical.sorted())' in service,
     'guardian waits 15 min and reminds every 12 h': 'PROBLEM_AFTER_MS = 15 * 60_000L' in guardian_policy
         and 'REMINDER_AFTER_MS = 12 * 60 * 60_000L' in guardian_policy,

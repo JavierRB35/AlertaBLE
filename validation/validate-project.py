@@ -1,4 +1,4 @@
-"""Deep structural contract checks for Alerta BLE v1.6.0 release.
+"""Deep structural contract checks for Alerta BLE v1.7.0 release.
 
 This validates the source package and the agreed safety contracts. It is not a
 replacement for a full Android build or physical Samsung/SIM/Shelly tests.
@@ -28,8 +28,8 @@ settings = (root/'settings.gradle').read_text()
 props = (root/'gradle.properties').read_text()
 wrapper = (root/'gradle/wrapper/gradle-wrapper.properties').read_text()
 build_script = (root/'build-on-phone.sh').read_text()
-assert 'versionCode 160' in app_build
-assert 'versionName "1.6.0"' in app_build
+assert 'versionCode 170' in app_build
+assert 'versionName "1.7.0"' in app_build
 assert 'compileSdk 34' in app_build and 'targetSdk 34' in app_build
 assert "buildToolsVersion '34.0.4'" in app_build
 assert "androidx.core:core-ktx:1.13.1" in app_build
@@ -38,7 +38,7 @@ assert 'include(":app")' in settings
 assert 'org.gradle.jvmargs' not in props
 assert 'org.gradle.daemon=false' in props and 'org.gradle.workers.max=1' in props
 assert 'gradle-8.9-bin.zip' in wrapper
-assert 'APP_NAME="AlertaBLE_v1.6.0"' in build_script
+assert 'APP_NAME="AlertaBLE_v1.7.0"' in build_script
 assert 'JAVA_OPTS="-Xmx768m -XX:MaxMetaspaceSize=256m -Dfile.encoding=UTF-8"' in build_script
 assert 'sh ./gradlew assembleDebug' in build_script
 assert '--no-daemon' in build_script and '--max-workers=1' in build_script
@@ -72,8 +72,8 @@ assert 'override fun onResume()' in settings_activity and 'trySendPendingWelcome
 # Manifest / boot recovery / no default-dialer regression.
 manifest = (root / 'app/src/main/AndroidManifest.xml').read_text()
 assert 'android.permission.SEND_SMS' in manifest
-# v1.3.0 revises the v0.5.5 decision: RECEIVE_SMS is allowed ONLY for the OK reply of an alert
-# contact (see validation/check-improvements-v1.3.0.py). The old command protocol stays removed.
+# v1.7.0: incoming SMS are never read; RECEIVE_SMS made Play Protect block the installation.
+assert 'RECEIVE_SMS' not in manifest and 'READ_SMS' not in manifest
 assert 'AcknowledgementReceiver' not in manifest
 assert 'android.permission.CALL_PHONE' in manifest
 assert 'android.permission.READ_PHONE_STATE' in manifest
@@ -388,7 +388,7 @@ assert 'BleScanner.redundantReady' in setup_checks
 assert 'lastBleRepairWall' in settings_store and 'bleRepairCount' in settings_store
 
 # Audio assets are non-empty mono PCM waves.
-for name in ['alerta_recibida','alerta_prueba','nadie_confirma','nadie_final']:
+for name in ['alerta_recibida','alerta_prueba','llamadas_terminadas']:
     with wave.open(str(root/f'app/src/main/res/raw/{name}.wav'),'rb') as w:
         assert w.getnchannels()==1 and w.getsampwidth()==2 and 1<w.getnframes()/w.getframerate()<7
         assert max(map(abs,array.array('h',w.readframes(w.getnframes()))))>1000
@@ -399,7 +399,7 @@ with zipfile.ZipFile(root/'gradle/wrapper/gradle-wrapper.jar') as jar:
     assert 'org/gradle/wrapper/GradleWrapperMain.class' in jar.namelist()
 
 print(
-    f'OK: v1.6.0 structural contract passed: XML + {len(used)} ViewBinding refs, AndroidIDE stack, boot recovery, '
+    f'OK: v1.7.0 structural contract passed: XML + {len(used)} ViewBinding refs, AndroidIDE stack, boot recovery, '
     'multi-button policy, same-journal retrigger, modem-safe SMS recovery, call-outage preservation, bounded wake lock, recoverable location tracking, '
     'BTHome health telemetry, tiered quiet/critical/emergency notifications, screen retrigger separation and enforced green cancel/real-activation UI.'
 )

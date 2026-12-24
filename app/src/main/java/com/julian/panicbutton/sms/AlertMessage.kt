@@ -12,8 +12,7 @@ object AlertMessage {
     private fun sourceText(source: String): String = source.trim().take(60).replace(Regex("[\\r\\n\\t]+"), " ")
 
     /**
-     * v1.2.0: the phone may be busy calling other contacts, so the text asks to insist. The OK hint
-     * is only added when SMS replies can really be read (permission + setting at alert creation).
+     * v1.2.0: the phone may be busy calling other contacts, so the text asks to insist.
      */
     /**
      * v1.5.2: the SMS said "call this phone" without the number. Contacts may read it on another
@@ -29,7 +28,7 @@ object AlertMessage {
     fun callbackPhone(callOrigin: String, smsOrigin: String): String =
         normalizePhone(callOrigin) ?: normalizePhone(smsOrigin) ?: ""
 
-    fun initial(source: String, test: Boolean, custom: String = "", retriggered: Boolean = false, ackHint: Boolean = false,
+    fun initial(source: String, test: Boolean, custom: String = "", retriggered: Boolean = false,
                 callbackPhone: String = ""): String {
         val title = when {
             test && retriggered -> "PRUEBA REITERADA Alerta BLE. No es emergencia."
@@ -39,25 +38,13 @@ object AlertMessage {
         }
         val origin = sourceText(source).let { if (it.isEmpty()) "" else " Origen: $it." }
         val extra = custom.trim().take(160).replace(Regex("[\\r\\n\\t]+"), " ").let { if (it.isEmpty()) "" else " $it" }
-        val reply = if (ackHint) " Si vas tu, responde solo VOY." else ""
-        return "$title$origin$extra Buscando ubicacion. ${callLine(callbackPhone)}; si comunica, insiste.$reply"
+        return "$title$origin$extra Buscando ubicacion. ${callLine(callbackPhone)}; si comunica, insiste."
     }
 
     /** Sent to contacts that already received something when the alert is cancelled on the phone. */
     fun cancelled(test: Boolean, time: String): String =
         if (test) "PRUEBA Alerta BLE cancelada en el telefono a las $time. No era una emergencia."
         else "Alerta BLE: la alerta se ha CANCELADO en el telefono a las $time. Si tienes dudas, llama."
-
-    /** Relayed to the other contacts when one of them answers VOY. */
-    fun acknowledged(name: String, test: Boolean): String {
-        val who = sourceText(name).ifEmpty { "Un contacto" }
-        val title = if (test) "PRUEBA Alerta BLE." else "Alerta BLE."
-        return "$title $who ha dicho que va. Ya no se haran mas llamadas; la ubicacion se seguira enviando."
-    }
-
-    /** v1.6.0: one answer to a contact whose reply was not a clear VOY. The calls go on. */
-    fun replyNotUnderstood(test: Boolean): String =
-        (if (test) "PRUEBA Alerta BLE. " else "") + "Seguimos avisando a los demas. Si vas tu, responde solo VOY."
 
     /** v1.6.0: no position could be obtained; [home] is the address written in the settings, if any. */
     fun noLocation(test: Boolean, home: String, callbackPhone: String): String {

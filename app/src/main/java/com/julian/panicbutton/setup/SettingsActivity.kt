@@ -79,7 +79,7 @@ class SettingsActivity:AppCompatActivity() {
         content.addView(text("SMS de alta: máximo ${WelcomeSmsPolicy.MAX_ATTEMPTS} solicitudes automáticas por contacto. Si se agotan, queda bloqueado hasta que tú autorices un nuevo ciclo.",13f))
         content.addView(button("Reintentar SMS de alta bloqueado") { retryBlockedWelcomeSms() })
 
-        content.addView(text("Cada ronda llama a todos los contactos activos en el orden configurado. Un buzón y una persona atendiendo no se pueden distinguir con fiabilidad; por eso la ronda continúa cuando la llamada termina o alcanza la duración máxima configurada, salvo que un contacto responda VOY por SMS. En una alerta real, si nadie lo hace, se añaden hasta 2 rondas más, cada 5 minutos.",13f))
+        content.addView(text("Cada ronda llama a todos los contactos activos en el orden configurado. Un buzón y una persona atendiendo no se pueden distinguir con fiabilidad; por eso la ronda continúa cuando la llamada termina o alcanza la duración máxima configurada. Para volver a llamar, basta con pulsar otra vez el botón.",13f))
         content.addView(text("Las llamadas se abren con la aplicación Teléfono habitual de Android/Samsung. Alerta BLE no necesita ser el teléfono predeterminado. Solo cuelga su propia llamada de alerta al alcanzar la duración máxima, y nunca si ha entrado otra llamada mientras tanto.",14f))
 
         content.addView(text("Durante una alerta",18f,true))
@@ -88,11 +88,6 @@ class SettingsActivity:AppCompatActivity() {
             setOnCheckedChangeListener { _,v-> store.autoAnswerEnabled=v; if(v) permissions(Manifest.permission.ANSWER_PHONE_CALLS); render() }
         })
         content.addView(text("Solo durante los 30 minutos siguientes a la última pulsación de una alerta o prueba: quien devuelva la llamada podrá hablar aunque la persona no llegue al teléfono. Fuera de ese tiempo no se contesta nada.",13f))
-        content.addView(SwitchMaterial(this).apply {
-            text="Parar las llamadas cuando un contacto responde VOY"; isChecked=store.smsAckEnabled
-            setOnCheckedChangeListener { _,v-> store.smsAckEnabled=v; if(v) permissions(Manifest.permission.RECEIVE_SMS); render() }
-        })
-        content.addView(text("El primer SMS pide responder VOY a quien vaya a ayudar. También valen OK y VALE, pero solos: con «Vale, no puedo ir» se sigue llamando. Solo cuenta la respuesta de un contacto de la alerta. Se avisa al resto y la ubicación se sigue enviando. Una nueva pulsación del botón reanuda las llamadas.",13f))
         content.addView(SwitchMaterial(this).apply {
             text="Avisar a los contactos si se cancela la alerta"; isChecked=store.cancelNoticeEnabled
             setOnCheckedChangeListener { _,v-> store.cancelNoticeEnabled=v; render() }
@@ -112,7 +107,8 @@ class SettingsActivity:AppCompatActivity() {
         content.addView(button("Probar voz y vibración, sin enviar avisos") { AlertFeedback.play(this,true,preview=true) })
         content.addView(button("Texto personal del SMS") { editEmergencyText() })
         content.addView(button("Domicilio, por si no hay ubicación") { editHomeAddress() })
-        content.addView(text("Los SMS se intentan enviar a todos los contactos activos, independientemente de las llamadas. Solo se procesa la respuesta VOY de un contacto de la alerta activa; no hay otros comandos por SMS.",13f))
+        content.addView(button("Botón de ayuda en la pantalla de inicio") { addHelpWidget() })
+        content.addView(text("Los SMS se intentan enviar a todos los contactos activos, independientemente de las llamadas. AlertaBLE no lee los SMS que recibe este teléfono.",13f))
 
         list=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL }; content.addView(list)
         content.addView(button("Ver todos los permisos declarados") { declaredPermissions() })
@@ -214,7 +210,7 @@ class SettingsActivity:AppCompatActivity() {
         val contacts=store.contacts().mapNotNull { c-> AlertMessage.normalizePhone(c.phone)?.let { c.copy(phone=it) } }.distinctBy { it.phone }
         if(contacts.isEmpty()) { Toast.makeText(this,"Añade antes algún contacto en la pantalla principal",Toast.LENGTH_LONG).show(); return }
         val current=GuardianNotifier.configuredPhones(store)
-        val checked=BooleanArray(contacts.size) { i-> current.any { com.julian.panicbutton.alert.AcknowledgementPolicy.samePhone(it,contacts[i].phone) } }
+        val checked=BooleanArray(contacts.size) { i-> current.any { com.julian.panicbutton.alert.PhoneMatch.samePhone(it,contacts[i].phone) } }
         AlertDialog.Builder(this).setTitle("¿Quién recibe los mensajes?")
             .setMultiChoiceItems(contacts.map { "${it.name} · ${it.phone}" }.toTypedArray(),checked) { _,which,on-> checked[which]=on }
             .setNegativeButton("Cancelar",null)
@@ -285,6 +281,22 @@ class SettingsActivity:AppCompatActivity() {
         StatusFrequency.WEEKLY->"cada ${weekdayName(plan.weekday)} a las ${plan.time()}"
     }
 
+    private fun addHelpWidget() {
+        val how="Con la vigilancia activada, tres toques seguidos piden ayuda DE VERDAD, igual que el botón físico. Un solo toque no hace nada. Con la vigilancia apagada, solo abre la aplicación."
+        if(com.julian.panicbutton.widget.HelpWidget.installed(this)) {
+            AlertDialog.Builder(this).setTitle("Ya está puesto").setMessage(how).setPositiveButton("Cerrar",null).show()
+            return
+        }
+        AlertDialog.Builder(this).setTitle("Botón de ayuda en la pantalla de inicio")
+            .setMessage("Sirve si el botón físico está lejos, sin pila o perdido.\n\n$how")
+            .setNegativeButton("Cancelar",null)
+            .setPositiveButton("Añadir") { _,_ ->
+                if(!com.julian.panicbutton.widget.HelpWidget.requestPin(this)) AlertDialog.Builder(this).setTitle("Añádelo a mano")
+                    .setMessage("Mantén pulsado un hueco de la pantalla de inicio, toca Widgets, busca AlertaBLE y arrastra «Pedir ayuda».")
+                    .setPositiveButton("Entendido",null).show()
+            }.show()
+    }
+
     private fun editHomeAddress() {
         val input=EditText(this).apply {
             hint="Calle, número, piso y población"; setText(store.homeAddress)
@@ -315,7 +327,7 @@ class SettingsActivity:AppCompatActivity() {
         }
         val told=GuardianNotifier.configuredPhones(store)
         guardianSummary.text=if(told.isEmpty()) "Nadie recibe mensajes: los problemas solo se ven en este teléfono" else
-            store.contacts().filter { c-> told.any { com.julian.panicbutton.alert.AcknowledgementPolicy.samePhone(it,c.phone) } }.joinToString(", ") { it.name }+
+            store.contacts().filter { c-> told.any { com.julian.panicbutton.alert.PhoneMatch.samePhone(it,c.phone) } }.joinToString(", ") { it.name }+
                 " · "+planText(store.statusPlan)+if(store.statusPlan.enabled && !store.monitoringEnabled) " · parado hasta que actives la vigilancia" else ""
         list.removeAllViews()
         val rows=SetupChecks.checks(this)
@@ -367,7 +379,6 @@ class SettingsActivity:AppCompatActivity() {
             "call" -> permissions(Manifest.permission.CALL_PHONE)
             "hangup" -> if(Build.VERSION.SDK_INT>=28) permissions(Manifest.permission.ANSWER_PHONE_CALLS)
             "answer_calls" -> permissions(Manifest.permission.ANSWER_PHONE_CALLS)
-            "receive_sms" -> permissions(Manifest.permission.RECEIVE_SMS)
             "guardian" -> chooseGuardian()
             "notifications" -> if(Build.VERSION.SDK_INT>=33 && !SetupChecks.has(this,Manifest.permission.POST_NOTIFICATIONS)) permissions(Manifest.permission.POST_NOTIFICATIONS)
                 else launch(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE,packageName))

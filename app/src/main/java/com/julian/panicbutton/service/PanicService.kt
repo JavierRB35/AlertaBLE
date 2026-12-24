@@ -272,15 +272,9 @@ class PanicService : Service() {
                     current.automationUntilAge=maxOf(current.automationUntilAge, age+AlertPolicy.WINDOW_MS)
                     current.trackingUntilAge=maxOf(current.trackingUntilAge, age+AlertPolicy.TRACKING_WINDOW_MS)
                     current.followUpStarted=false
-                    current.extraRounds=0; current.noAnswerStage=0
+                    current.callsEndedSaid=false
                     current.plannedCallRounds += current.callRounds
-                    // v1.2.0: a new press means help is still needed, so an earlier OK no longer stops calls.
-                    if(current.acknowledged) {
-                        settings.log("Nueva pulsación tras la respuesta de ${current.acknowledgedBy} · se reanudan las llamadas")
-                        current.clearAcknowledgement()
-                        if(current.callPhase=="ACKNOWLEDGED") current.callPhase="READY"
-                    }
-                    current.enqueue(AlertMessage.initial(source,current.test,current.emergencyText,true,current.ackHint,current.callbackPhone))
+                    current.enqueue(AlertMessage.initial(source,current.test,current.emergencyText,true,current.callbackPhone))
                     current.locationDone=false
                     current.locationWaitingForAvailability=false
                     current.feedbackIssued=false
@@ -311,8 +305,6 @@ class PanicService : Service() {
                 runCatching { SimSelection.call(context)?.let { SimSelection.key(it) } }.getOrNull() ?: settings.callSim,
                 voiceEnabled=settings.voiceEnabled, emergencyText=settings.emergencyText,
                 callMaxMs=com.julian.panicbutton.telecom.CallLimitPolicy.limitMs(settings.callMaxMinutes),
-                // Only invite an OK reply when this phone can actually read it.
-                ackHint=settings.smsAckEnabled && ContextCompat.checkSelfPermission(context,Manifest.permission.RECEIVE_SMS)==PackageManager.PERMISSION_GRANTED,
                 callbackPhone=AlertMessage.callbackPhone(settings.callOriginPhone,settings.smsOriginPhone),
                 homeAddress=settings.homeAddress
             )
@@ -613,8 +605,6 @@ class PanicService : Service() {
         // v1.2.0 enhancements: missing permission degrades them, never the basic SMS/call alert.
         if(store.autoAnswerEnabled && !has(Manifest.permission.ANSWER_PHONE_CALLS))
             advisory.add("falta permiso para contestar llamadas durante una alerta")
-        if(store.smsAckEnabled && !has(Manifest.permission.RECEIVE_SMS))
-            advisory.add("falta permiso para leer las respuestas VOY de los contactos")
 
         val validContacts=store.contacts().filter { it.enabled }.mapNotNull { AlertMessage.normalizePhone(it.phone) }.distinct()
         if(validContacts.isEmpty()) critical.add("no hay destinatarios válidos y activos")
@@ -882,13 +872,10 @@ class PanicService : Service() {
                     store.log("Sin ubicación por ahora; se avisa a los contactos")
                 }
             }
-            // v1.6.0: the person hears that nobody has confirmed yet (1) or that calls have ended (2).
-            if(!a.test && a.ackHint && !a.acknowledged && a.callsEnabled && a.callPhase=="EXHAUSTED") {
-                val stage=if(a.extraRounds<CallCascade.MAX_EXTRA_ROUNDS) 1 else 2
-                if(a.noAnswerStage<stage) {
-                    a.noAnswerStage=stage
-                    AlertFeedback.play(this,false,a.voiceEnabled,clip=if(stage==1) R.raw.nadie_confirma else R.raw.nadie_final)
-                }
+            // v1.7.0: the person hears that the calls have ended and how to ask again.
+            if(!a.test && a.callsEnabled && a.callPhase=="EXHAUSTED" && !a.callsEndedSaid) {
+                a.callsEndedSaid=true
+                AlertFeedback.play(this,false,a.voiceEnabled,clip=R.raw.llamadas_terminadas)
             }
             journal.save(a)
             if(!a.escalationShown && age>120_000) {
