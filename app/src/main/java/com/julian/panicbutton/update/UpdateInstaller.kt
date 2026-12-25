@@ -17,7 +17,7 @@ import javax.net.ssl.HttpsURLConnection
 /**
  * v1.4.0: downloads the official APK to cache/updates and verifies it BEFORE opening Android's
  * own installer: SHA-256 from the manifest, same package, higher versionCode and the very same
- * signing certificate as the installed app. Installation is never silent: the user confirms it.
+ * signing certificate as the installed app. Here the user confirms it; see AutoUpdate for v1.7.1.
  */
 object UpdateInstaller {
     const val AUTHORITY_SUFFIX = ".updates"

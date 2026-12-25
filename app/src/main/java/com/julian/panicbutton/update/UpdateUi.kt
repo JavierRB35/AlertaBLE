@@ -19,7 +19,7 @@ object UpdateUi {
         UpdateChecker.checkIfDue(app, UpdatePolicy.FOREGROUND_INTERVAL_MS) { info ->
             activity.runOnUiThread {
                 if (info == null || activity.isFinishing || UpdateChecker.alertOpen(app)) return@runOnUiThread
-                if (!force && dialogShownForCode >= info.versionCode) return@runOnUiThread
+                if (!force && (dialogShownForCode >= info.versionCode || AutoUpdate.handles(app, info.versionCode))) return@runOnUiThread
                 dialogShownForCode = info.versionCode
                 offer(activity, info)
             }

@@ -16,6 +16,9 @@ object UpdatePolicy {
     /** Background checks at most every 6 h; opening the app checks at most every 30 min. */
     const val BACKGROUND_INTERVAL_MS = 6 * 60 * 60_000L
     const val FOREGROUND_INTERVAL_MS = 30 * 60_000L
+    /** v1.7.1: failed automatic installs are retried hourly; after these many, the person is asked. */
+    const val AUTO_RETRY_MS = 60 * 60_000L
+    const val AUTO_MAX_FAILURES = 3
     const val MAX_MANIFEST_BYTES = 16 * 1024
     const val MAX_APK_BYTES = 80L * 1024 * 1024
     const val MAX_NOTES_CHARS = 400
@@ -49,6 +52,17 @@ object UpdatePolicy {
      */
     fun signerAccepted(installed: SignerCerts, candidate: SignerCerts): Boolean =
         installed.current.isNotEmpty() && candidate.history.containsAll(installed.current)
+
+    /**
+     * v1.7.1: Android 12+ lets an app update itself without asking, once the person has allowed it to
+     * install apps. If Android asks anyway for a version ([refusedCode]), that one is offered by hand.
+     */
+    fun autoInstallPossible(sdk: Int, canInstall: Boolean, code: Int, refusedCode: Int): Boolean =
+        sdk >= 31 && canInstall && code != refusedCode
+
+    /** Installing restarts the app for a few seconds: never during an alert, a call or while the phone is used. */
+    fun idleForInstall(alert: Boolean, call: Boolean, screenOn: Boolean): Boolean =
+        !alert && !call && !screenOn
 
     fun due(lastCheckWallMs: Long, nowWallMs: Long, intervalMs: Long): Boolean =
         lastCheckWallMs <= 0L || nowWallMs < lastCheckWallMs || nowWallMs - lastCheckWallMs >= intervalMs

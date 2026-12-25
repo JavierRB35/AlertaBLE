@@ -41,6 +41,7 @@ class SettingsActivity:AppCompatActivity() {
     private lateinit var roundsSummary:TextView
     private lateinit var originSummary:TextView
     private lateinit var guardianSummary:TextView
+    private lateinit var updateSummary:TextView
     private val request=registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { render(); trySendPendingWelcomeSms() }
     private val external=registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { render(); trySendPendingWelcomeSms() }
 
@@ -114,7 +115,11 @@ class SettingsActivity:AppCompatActivity() {
         content.addView(button("Ver todos los permisos declarados") { declaredPermissions() })
 
         content.addView(text("Actualizaciones",18f,true))
-        content.addView(text("Versión instalada: ${com.julian.panicbutton.update.UpdateChecker.installedName(this)}. AlertaBLE consulta el canal oficial unas pocas veces al día y te avisa; nunca durante una alerta. Antes de instalar comprueba la firma, y Android te pide confirmación.",13f))
+        content.addView(text("Versión instalada: ${com.julian.panicbutton.update.UpdateChecker.installedName(this)}. AlertaBLE consulta el canal oficial unas pocas veces al día y comprueba la firma antes de instalar; nunca durante una alerta.",13f))
+        updateSummary=text("",14f); content.addView(updateSummary)
+        content.addView(button("Permitir que se instalen solas") {
+            runCatching { startActivity(com.julian.panicbutton.update.UpdateInstaller.unknownSourcesIntent(this)) }
+        })
         content.addView(button("Buscar actualizaciones") { com.julian.panicbutton.update.UpdateUi.checkNow(this) })
         ensureChannels()
     }
@@ -326,6 +331,11 @@ class SettingsActivity:AppCompatActivity() {
             else append(" · llamadas desactivadas")
         }
         val told=GuardianNotifier.configuredPhones(store)
+        updateSummary.text=when {
+            android.os.Build.VERSION.SDK_INT < 31 -> "Este Android pide confirmar cada actualización."
+            com.julian.panicbutton.update.UpdateInstaller.canInstall(this) -> "Se instalan solas, con la vigilancia activada y el móvil en reposo."
+            else -> "Ahora hay que confirmar cada una. Para que se instalen solas, activa «Permitir de esta fuente»."
+        }
         guardianSummary.text=if(told.isEmpty()) "Nadie recibe mensajes: los problemas solo se ven en este teléfono" else
             store.contacts().filter { c-> told.any { com.julian.panicbutton.alert.PhoneMatch.samePhone(it,c.phone) } }.joinToString(", ") { it.name }+
                 " · "+planText(store.statusPlan)+if(store.statusPlan.enabled && !store.monitoringEnabled) " · parado hasta que actives la vigilancia" else ""

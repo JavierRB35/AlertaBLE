@@ -11,6 +11,7 @@ on:
     branches: [main]
     paths:
       - 'transition/**'
+      - 'app/src/main/java/com/julian/panicbutton/update/**'
       - '.github/workflows/transition-apk.yml'
   workflow_dispatch:
 
@@ -81,6 +82,18 @@ jobs:
           cp "$RUNNER_TEMP/old/app/build/outputs/apk/debug/app-debug.apk" "$RUNNER_TEMP/apks/old.apk"
 
           use_public_tools .
+          # Test builds only: read the new version from a file instead of the network.
+          python3 - <<'PY'
+          from pathlib import Path
+          d = Path('app/src/main/java/com/julian/panicbutton/update')
+          def patch(name, old, new):
+              p = d / name; s = p.read_text(encoding='utf-8'); assert s.count(old) == 1, (name, old)
+              p.write_text(s.replace(old, new), encoding='utf-8')
+          patch('UpdateChecker.kt', 'val c = URL(url).openConnection() as HttpsURLConnection\n',
+                'if (url.isNotEmpty()) return java.io.File("/data/local/tmp/latest.json").readText()\n        val c = URL(url).openConnection() as HttpsURLConnection\n')
+          patch('UpdateInstaller.kt', '        var url = start\n',
+                '        if (start.isNotEmpty()) { File("/data/local/tmp/next.apk").copyTo(out, true); return }\n        var url = start\n')
+          PY
           export ALERTABLE_RELEASE_STORE="$RUNNER_TEMP/new.p12"
           build . assembleRelease
           cp app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/apks/official.apk"
@@ -101,7 +114,8 @@ jobs:
           timeout 600 adb wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done' || { tail -50 emulator.log; exit 1; }
           sleep 15
           A="$RUNNER_TEMP/apks"
-          transition/test-on-emulator.sh "$A/old.apk" "$A/official.apk" "$A/transition.apk" "$A/next.apk"
+          transition/test-on-emulator.sh "$A/old.apk" "$A/official.apk" "$A/transition.apk" "$A/next.apk" \
+            "$(sed -n 's/.*versionName "\([^"]*\)".*/\1/p' app/build.gradle | head -1)"
 
   sign:
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'

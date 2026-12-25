@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """v1.4.0 contracts: in-app updates from the public channel, same model as Nexo Android.
 
-Internet is used ONLY for the update channel; installation is verified and never silent; nothing
+Internet is used ONLY for the update channel; installation is always verified; nothing
 happens during an alert; publishing only from validated main with the phone signing key.
 """
 from pathlib import Path
@@ -16,6 +16,7 @@ policy = read(src / 'update/UpdatePolicy.kt')
 checker = read(src / 'update/UpdateChecker.kt')
 installer = read(src / 'update/UpdateInstaller.kt')
 ui = read(src / 'update/UpdateUi.kt')
+auto = read(src / 'update/AutoUpdate.kt')
 watchdog = read(src / 'service/IdleWatchdogReceiver.kt')
 paths = read(root / 'app/src/main/res/xml/update_paths.xml')
 publish = read(root / '.github/workflows/publish-updates.yml')
@@ -47,7 +48,7 @@ checks = {
     'never a downgrade': 'UpdatePolicy.isNewer(info.versionCode, UpdateChecker.installedCode(context))' in installer,
     'same signing certificate': '!UpdatePolicy.signerAccepted(' in installer
         and 'installed.current.isNotEmpty() && candidate.history.containsAll(installed.current)' in policy,
-    'installer is Android own UI (not silent)': 'Intent.ACTION_VIEW' in installer and 'PackageInstaller' not in installer
+    'manual updates use Android own installer': 'Intent.ACTION_VIEW' in installer and 'PackageInstaller' not in installer
         and 'android.permission.INSTALL_PACKAGES' not in manifest,
     'FileProvider exposes only cache/updates': '<cache-path name="updates" path="updates/" />' in paths
         and paths.count('-path') == 1 and 'android:exported="false"' in manifest.split('FileProvider')[1][:200],
@@ -59,6 +60,13 @@ checks = {
     'check runs on its own thread': '"alertable-update-check"' in checker and '"alertable-update-download"' in ui,
     'watchdog check is rare and guarded': 'UpdatePolicy.BACKGROUND_INTERVAL_MS' in watchdog and 'runCatching' in watchdog
         and watchdog.index('IdleWatchdog.schedule(context)') < watchdog.index('UpdateChecker.checkIfDue'),
+
+    # --- v1.7.1: automatic installation keeps every check and never touches an alert. ---
+    'automatic install uses the same verification': 'UpdateInstaller.downloadAndVerify(app, info)' in auto and 'openConnection' not in auto,
+    'automatic install only when idle, before and after downloading': auto.count('idle(app)') == 2
+        and 'UpdateChecker.alertOpen(context) || PanicService.busy' in auto and '!alert && !call && !screenOn' in policy,
+    'automatic install falls back to asking': 'STATUS_PENDING_USER_ACTION' in auto and 'UpdateChecker.notifyOnce(context, info)' in auto,
+    'automatic install result is not exported': '.update.AutoUpdateReceiver" android:exported="false"' in manifest,
 
     'main screen offers updates': 'UpdateUi.maybeOffer(this' in main_ui,
     'settings has manual check': 'button("Buscar actualizaciones")' in settings_ui and 'UpdateUi.checkNow(this)' in settings_ui,

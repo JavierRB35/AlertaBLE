@@ -75,7 +75,7 @@ object UpdateChecker {
             var found: UpdateInfo? = null
             try {
                 found = fetchAndStore(app)
-                if (found != null && notify) notifyOnce(app, found)
+                if (found != null && notify && !AutoUpdate.handles(app, found.versionCode)) notifyOnce(app, found)
             } finally {
                 running = false
                 done?.invoke(found ?: available(app))
@@ -127,7 +127,7 @@ object UpdateChecker {
         } finally { c.disconnect() }
     }
 
-    private fun notifyOnce(context: Context, info: UpdateInfo) {
+    internal fun notifyOnce(context: Context, info: UpdateInfo) {
         val p = prefs(context)
         if (p.getInt("notified_code", 0) >= info.versionCode) return
         if (Build.VERSION.SDK_INT >= 33 &&

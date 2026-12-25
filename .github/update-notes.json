@@ -1,4 +1,4 @@
 {
   "versionName": "1.7.1",
-  "notes": "Mejora interna del actualizador: los móviles que pasen de una versión compilada a mano a la oficial seguirán recibiendo actualizaciones. No cambia ningún aviso, botón ni ajuste."
+  "notes": "Las actualizaciones pueden instalarse solas, con el móvil en reposo y nunca durante una alerta. Para activarlo: Configuración, Actualizaciones, «Permitir que se instalen solas». Los avisos, botones y ajustes no cambian."
 }

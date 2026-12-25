@@ -62,6 +62,25 @@ class UpdatePolicyTest {
         assertFalse(UpdatePolicy.signerAccepted(officialOnly, SignerCerts(emptySet(), emptySet())))
     }
 
+    // v1.7.1: automatic installation.
+    @Test fun automaticInstallNeedsAndroid12AndThePermission() {
+        assertTrue(UpdatePolicy.autoInstallPossible(sdk = 31, canInstall = true, code = 171, refusedCode = 0))
+        assertFalse(UpdatePolicy.autoInstallPossible(sdk = 30, canInstall = true, code = 171, refusedCode = 0))
+        assertFalse(UpdatePolicy.autoInstallPossible(sdk = 35, canInstall = false, code = 171, refusedCode = 0))
+    }
+
+    @Test fun aVersionAndroidRefusedIsOfferedByHandUntilTheNextOne() {
+        assertFalse(UpdatePolicy.autoInstallPossible(sdk = 35, canInstall = true, code = 171, refusedCode = 171))
+        assertTrue(UpdatePolicy.autoInstallPossible(sdk = 35, canInstall = true, code = 172, refusedCode = 171))
+    }
+
+    @Test fun automaticInstallWaitsForAnIdlePhone() {
+        assertTrue(UpdatePolicy.idleForInstall(alert = false, call = false, screenOn = false))
+        assertFalse(UpdatePolicy.idleForInstall(alert = true, call = false, screenOn = false))
+        assertFalse(UpdatePolicy.idleForInstall(alert = false, call = true, screenOn = false))
+        assertFalse(UpdatePolicy.idleForInstall(alert = false, call = false, screenOn = true))
+    }
+
     @Test fun dueRespectsIntervalAndClockChanges() {
         val h = 60 * 60_000L
         assertTrue(UpdatePolicy.due(0L, 10L, h))
