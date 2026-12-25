@@ -50,7 +50,6 @@ object UpdatePolicy {
     fun signerAccepted(installed: SignerCerts, candidate: SignerCerts): Boolean =
         installed.current.isNotEmpty() && candidate.history.containsAll(installed.current)
 
-
     fun due(lastCheckWallMs: Long, nowWallMs: Long, intervalMs: Long): Boolean =
         lastCheckWallMs <= 0L || nowWallMs < lastCheckWallMs || nowWallMs - lastCheckWallMs >= intervalMs
 
