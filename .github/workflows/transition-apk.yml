@@ -47,10 +47,10 @@ jobs:
           set -euo pipefail
           SDK="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
           BIN="$SDK/cmdline-tools/latest/bin"
-          # avdmanager and the emulator look for virtual devices in different default folders.
-          export ANDROID_AVD_HOME="$HOME/.android/avd"; mkdir -p "$ANDROID_AVD_HOME"
-          echo "SDK=$SDK" >> "$GITHUB_ENV"
-          echo "ANDROID_AVD_HOME=$ANDROID_AVD_HOME" >> "$GITHUB_ENV"
+          # The runner sets XDG_CONFIG_HOME, so each tool would pick a different folder for virtual
+          # devices and for debug.keystore. Use one for all.
+          export ANDROID_USER_HOME="$HOME/.android" ANDROID_AVD_HOME="$HOME/.android/avd"; mkdir -p "$ANDROID_AVD_HOME"
+          { echo "SDK=$SDK"; echo "ANDROID_USER_HOME=$ANDROID_USER_HOME"; echo "ANDROID_AVD_HOME=$ANDROID_AVD_HOME"; } >> "$GITHUB_ENV"
           (yes || true) | "$BIN/sdkmanager" "platforms;android-34" "build-tools;34.0.0" "platform-tools" "emulator" "$IMAGE" >/dev/null
           echo no | "$BIN/avdmanager" create avd -n transition -k "$IMAGE" --force
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -82,6 +82,10 @@ jobs:
           use_public_tools "$RUNNER_TEMP/old"
           build "$RUNNER_TEMP/old" assembleDebug
           cp "$RUNNER_TEMP/old/app/build/outputs/apk/debug/app-debug.apk" "$RUNNER_TEMP/apks/old.apk"
+          # The old app must really be signed with the key that will be rotated.
+          OLD_FP="$(keytool -exportcert -keystore ~/.android/debug.keystore -alias androiddebugkey -storepass android 2>/dev/null | sha256sum | cut -d' ' -f1)"
+          "$SDK/build-tools/34.0.0/apksigner" verify --print-certs "$RUNNER_TEMP/apks/old.apk" | grep "$OLD_FP" \
+            || { echo "La app antigua lleva otra clave"; exit 1; }
 
           use_public_tools .
           # Test builds only: read the new version from a file instead of the network.
