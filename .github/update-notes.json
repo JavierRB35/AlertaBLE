@@ -1,4 +1,4 @@
 {
-  "versionName": "1.7.0",
-  "notes": "Nuevo botón «Pedir ayuda» para la pantalla de inicio: tres toques seguidos avisan igual que el botón físico. Ya no hace falta responder VOY: la app deja de leer los SMS para que Android no bloquee su instalación. Al terminar las llamadas, el móvil avisa por voz."
+  "versionName": "1.7.1",
+  "notes": "Mejora interna del actualizador: los móviles que pasen de una versión compilada a mano a la oficial seguirán recibiendo actualizaciones. No cambia ningún aviso, botón ni ajuste."
 }

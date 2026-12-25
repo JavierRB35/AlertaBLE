@@ -37,6 +37,31 @@ class UpdatePolicyTest {
         assertFalse(UpdatePolicy.isNewer(120, 130L))
     }
 
+    // v1.7.1: a phone moved from the AndroidIDE key to the official one keeps the old key only as history.
+    private val old = "0".repeat(64)
+    private val official = "f".repeat(64)
+
+    @Test fun officialUpdateIsAcceptedAfterKeyTransition() {
+        val installed = SignerCerts(current = setOf(official), history = setOf(old, official))
+        assertTrue(UpdatePolicy.signerAccepted(installed, SignerCerts(setOf(official), setOf(official))))
+    }
+
+    @Test fun transitionApkIsAcceptedOverTheOldKey() {
+        val installed = SignerCerts(setOf(old), setOf(old))
+        assertTrue(UpdatePolicy.signerAccepted(installed, SignerCerts(setOf(official), setOf(old, official))))
+    }
+
+    @Test fun foreignOrMissingSignersAreRejected() {
+        val officialOnly = SignerCerts(setOf(official), setOf(official))
+        val oldOnly = SignerCerts(setOf(old), setOf(old))
+        val moved = SignerCerts(setOf(official), setOf(old, official))
+        assertFalse(UpdatePolicy.signerAccepted(officialOnly, oldOnly))
+        assertFalse(UpdatePolicy.signerAccepted(oldOnly, officialOnly))
+        assertFalse(UpdatePolicy.signerAccepted(moved, oldOnly)) // no way back to the old key
+        assertFalse(UpdatePolicy.signerAccepted(SignerCerts(emptySet(), emptySet()), officialOnly))
+        assertFalse(UpdatePolicy.signerAccepted(officialOnly, SignerCerts(emptySet(), emptySet())))
+    }
+
     @Test fun dueRespectsIntervalAndClockChanges() {
         val h = 60 * 60_000L
         assertTrue(UpdatePolicy.due(0L, 10L, h))

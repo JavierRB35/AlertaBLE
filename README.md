@@ -1,4 +1,4 @@
-# AlertaBLE v1.7.0
+# AlertaBLE v1.7.1
 
 Primera versión estable para uso personal de **Alerta BLE** sobre el entorno AndroidIDE-Rv2 validado del proyecto.
 
@@ -36,6 +36,11 @@ Para cada Shelly nuevo conviene ejecutar una vez **Comprobar baliza + buzzer She
 - `build-on-phone.sh` elimina `app/build` antes de compilar para impedir que se reutilicen artefactos antiguos.
 - Tras compilar, usa el AAPT2 de AndroidIDE para leer el APK real y exige `versionCode 120` y `versionName 1.2.0`.
 - Si el APK no contiene exactamente esos metadatos, el script termina con error y **no lo copia a Descargas**.
+
+## Novedades v1.7.1 — pasar a la versión oficial sin desinstalar
+
+- El actualizador acepta las versiones oficiales en un móvil que antes usaba la clave de AndroidIDE. No cambia nada más.
+- `.github/workflows/transition-apk.yml` genera una **APK de transición**: la oficial ya publicada, firmada además con la rotación de la clave antigua a la oficial. Se instala encima de una versión compilada con AndroidIDE y conserva la configuración. Detalle en `RELEASE_v1.7.1.md`.
 
 ## Novedades v1.7.0 — botón de ayuda en la pantalla de inicio
 
@@ -259,7 +264,7 @@ El script usa deliberadamente `sh ./gradlew`, `JAVA_OPTS=-Xmx768m`, `--no-daemon
 
 ## Nota sobre firma
 
-**Desde v1.4.0 la versión oficial es la del canal `alertable-updates`**, firmada con la clave de publicación de AlertaBLE (huella `42:7B:1E:…:12:62`). Una APK compilada en el móvil con `build-on-phone.sh` va firmada con la clave de AndroidIDE y **no se instala encima** de la oficial (ni al revés): úsala solo para pruebas en otro dispositivo.
+**Desde v1.4.0 la versión oficial es la del canal `alertable-updates`**, firmada con la clave de publicación de AlertaBLE (huella `42:7B:1E:…:12:62`). Una APK compilada en el móvil con `build-on-phone.sh` va firmada con la clave de AndroidIDE y **no se instala encima** de la oficial (ni al revés): úsala solo para pruebas en otro dispositivo. Para pasar de la clave de AndroidIDE a la oficial sin perder la configuración existe la APK de transición (`RELEASE_v1.7.1.md`).
 
 El flujo `build-on-phone.sh` genera el APK `debug` habitual para mantener compatibilidad con las instalaciones anteriores realizadas en el teléfono. Esta es la **release funcional v1.4.0 para instalación directa**.
 

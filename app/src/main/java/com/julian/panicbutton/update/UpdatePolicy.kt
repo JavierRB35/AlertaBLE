@@ -42,6 +42,15 @@ object UpdatePolicy {
 
     fun isNewer(remoteCode: Int, installedCode: Long): Boolean = remoteCode.toLong() > installedCode
 
+    /**
+     * Same rule Android applies: the update must carry the certificate the installed app uses now.
+     * v1.7.1: a key the installed app has already rotated away from is not required; asking for it
+     * would leave a phone moved from the AndroidIDE key to the official one without updates.
+     */
+    fun signerAccepted(installed: SignerCerts, candidate: SignerCerts): Boolean =
+        installed.current.isNotEmpty() && candidate.history.containsAll(installed.current)
+
+
     fun due(lastCheckWallMs: Long, nowWallMs: Long, intervalMs: Long): Boolean =
         lastCheckWallMs <= 0L || nowWallMs < lastCheckWallMs || nowWallMs - lastCheckWallMs >= intervalMs
 
@@ -64,6 +73,9 @@ object UpdatePolicy {
         else -> null
     }
 }
+
+/** SHA-256 of an APK's signing certificates: those in use now, and those plus any rotated-out ones. */
+data class SignerCerts(val current: Set<String>, val history: Set<String>)
 
 data class UpdateInfo(
     val versionName: String,

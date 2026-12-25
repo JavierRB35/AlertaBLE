@@ -45,7 +45,8 @@ checks = {
     'same package and announced version': 'archive.packageName != context.packageName' in installer
         and 'code != info.versionCode.toLong()' in installer,
     'never a downgrade': 'UpdatePolicy.isNewer(info.versionCode, UpdateChecker.installedCode(context))' in installer,
-    'same signing certificate': '!candidate.containsAll(installed)' in installer,
+    'same signing certificate': '!UpdatePolicy.signerAccepted(' in installer
+        and 'installed.current.isNotEmpty() && candidate.history.containsAll(installed.current)' in policy,
     'installer is Android own UI (not silent)': 'Intent.ACTION_VIEW' in installer and 'PackageInstaller' not in installer
         and 'android.permission.INSTALL_PACKAGES' not in manifest,
     'FileProvider exposes only cache/updates': '<cache-path name="updates" path="updates/" />' in paths
