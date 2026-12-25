@@ -26,7 +26,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        api: ['35', '36']
+        api: ['35', '36', '37.0']
     steps:
       - name: Checkout
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -47,8 +47,10 @@ jobs:
           set -euo pipefail
           SDK="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
           BIN="$SDK/cmdline-tools/latest/bin"
+          # avdmanager and the emulator look for virtual devices in different default folders.
+          export ANDROID_AVD_HOME="$HOME/.android/avd"; mkdir -p "$ANDROID_AVD_HOME"
           echo "SDK=$SDK" >> "$GITHUB_ENV"
-          "$BIN/sdkmanager" --list 2>/dev/null | grep -oE 'system-images;android-3[5-9][^ ]*;google_apis[^ ]*;x86_64' | sort -u || true
+          echo "ANDROID_AVD_HOME=$ANDROID_AVD_HOME" >> "$GITHUB_ENV"
           (yes || true) | "$BIN/sdkmanager" "platforms;android-34" "build-tools;34.0.0" "platform-tools" "emulator" "$IMAGE" >/dev/null
           echo no | "$BIN/avdmanager" create avd -n transition -k "$IMAGE" --force
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -111,7 +113,8 @@ jobs:
           set -euo pipefail
           export PATH="$SDK/platform-tools:$SDK/emulator:$PATH"
           emulator -avd transition -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 3072 > emulator.log 2>&1 &
-          timeout 600 adb wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done' || { tail -50 emulator.log; exit 1; }
+          sleep 5; kill -0 $! || { cat emulator.log; exit 1; }
+          timeout 420 adb wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done' || { tail -50 emulator.log; exit 1; }
           sleep 15
           A="$RUNNER_TEMP/apks"
           transition/test-on-emulator.sh "$A/old.apk" "$A/official.apk" "$A/transition.apk" "$A/next.apk" \

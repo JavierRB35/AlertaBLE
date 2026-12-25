@@ -31,7 +31,7 @@ Para generarla, con la versión ya publicada en el canal:
 
 ## Pruebas
 
-`transition/test-on-emulator.sh` instala la 1.1.8 en Android 15 y 16 con claves de usar y tirar. Comprueba que la oficial se rechaza, que la de transición se instala y conserva contactos y ajustes, y que después una versión oficial posterior se instala sola y la vigilancia vuelve. Para esto último la app de prueba lee la versión nueva de un fichero en lugar de Internet; el resto del código es el mismo.
+`transition/test-on-emulator.sh` instala la 1.1.8 en Android 15, 16 y 17 con claves de usar y tirar. Comprueba que la oficial se rechaza, que la de transición se instala y conserva contactos y ajustes, y que después una versión oficial posterior se instala sola y la vigilancia vuelve. Para esto último la app de prueba lee la versión nueva de un fichero en lugar de Internet; el resto del código es el mismo.
 
 ## Prueba física pendiente
 
