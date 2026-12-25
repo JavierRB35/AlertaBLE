@@ -51,13 +51,6 @@ adb shell dumpsys package "$PKG" | grep -iE 'versionName|signatures=' | head -3
 for p in BLUETOOTH_SCAN BLUETOOTH_CONNECT ACCESS_FINE_LOCATION ACCESS_COARSE_LOCATION SEND_SMS CALL_PHONE READ_PHONE_STATE ANSWER_PHONE_CALLS POST_NOTIFICATIONS; do
   adb shell pm grant "$PKG" "android.permission.$p"
 done
-adb logcat -c
-adb shell am start -W -n "$PKG/.MainActivity" >/dev/null
-sleep 10
-adb shell pidof "$PKG" >/dev/null || fail "the app does not stay open"
-if adb logcat -d | grep -A3 'FATAL EXCEPTION' | grep -q "$PKG"; then fail "the app crashed"; fi
-kept "after opening the app"
-
 # v1.7.1: the next official version installs itself. The APK under test reads latest.json and the APK
 # from /data/local/tmp instead of the network (see the workflow); everything else is the real code.
 NEXT_CODE=9999
@@ -71,9 +64,19 @@ print(json.dumps({'schemaVersion': 1, 'packageName': 'com.julian.panicbutton', '
 PY
 adb push latest.json /data/local/tmp/latest.json >/dev/null
 adb shell chmod 644 /data/local/tmp/next.apk /data/local/tmp/latest.json
+adb shell appops set "$PKG" REQUEST_INSTALL_PACKAGES allow
+
+adb logcat -c
+adb shell am start -W -n "$PKG/.MainActivity" >/dev/null
+sleep 10
+adb shell pidof "$PKG" >/dev/null || fail "the app does not stay open"
+if adb logcat -d | grep -A3 'FATAL EXCEPTION' | grep -q "$PKG"; then fail "the app crashed"; fi
+kept "after opening the app"
+adb shell cat "/data/user_de/0/$PKG/shared_prefs/updates_v1_device_v4.xml" | grep -q "value=\"$NEXT_CODE\"" || fail "the app did not detect the new version"
+ok "new version detected when opening the app"
+
 watchdog() { adb shell am broadcast -n "$PKG/.service.IdleWatchdogReceiver" >/dev/null; sleep 20; }
 
-adb shell appops set "$PKG" REQUEST_INSTALL_PACKAGES allow
 adb shell input keyevent KEYCODE_WAKEUP; sleep 2
 watchdog
 [ "$(version)" != "$NEXT_CODE" ] || fail "updated with the screen on"
