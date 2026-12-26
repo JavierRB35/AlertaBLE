@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
+import android.content.pm.Signature
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
@@ -16,7 +17,7 @@ import javax.net.ssl.HttpsURLConnection
 /**
  * v1.4.0: downloads the official APK to cache/updates and verifies it BEFORE opening Android's
  * own installer: SHA-256 from the manifest, same package, higher versionCode and the very same
- * signing certificate as the installed app. Installation is never silent: the user confirms it.
+ * signing certificate as the installed app. Here the user confirms it; see AutoUpdate for v1.7.1.
  */
 object UpdateInstaller {
     const val AUTHORITY_SUFFIX = ".updates"
@@ -95,15 +96,16 @@ object UpdateInstaller {
     }
 
     @Suppress("DEPRECATION")
-    private fun certs(info: PackageInfo?): Set<String> {
-        if (info == null) return emptySet()
-        val sigs = if (Build.VERSION.SDK_INT >= 28) {
-            val s = info.signingInfo ?: return emptySet()
-            if (s.hasMultipleSigners()) s.apkContentsSigners else s.signingCertificateHistory
-        } else info.signatures
-        return sigs?.map { sig -> MessageDigest.getInstance("SHA-256").digest(sig.toByteArray()).joinToString("") { "%02x".format(it) } }
-            ?.toSet() ?: emptySet()
+    private fun certs(info: PackageInfo?): SignerCerts {
+        if (Build.VERSION.SDK_INT < 28) return fingerprints(info?.signatures).let { SignerCerts(it, it) }
+        val signing = info?.signingInfo ?: return SignerCerts(emptySet(), emptySet())
+        val current = fingerprints(signing.apkContentsSigners)
+        return SignerCerts(current, if (signing.hasMultipleSigners()) current else fingerprints(signing.signingCertificateHistory))
     }
+
+    private fun fingerprints(signatures: Array<Signature>?): Set<String> =
+        signatures?.map { sig -> MessageDigest.getInstance("SHA-256").digest(sig.toByteArray()).joinToString("") { "%02x".format(it) } }
+            ?.toSet() ?: emptySet()
 
     @Suppress("DEPRECATION")
     private fun verifyPackage(context: Context, apk: File, info: UpdateInfo) {
@@ -115,10 +117,7 @@ object UpdateInstaller {
         if (code != info.versionCode.toLong()) throw Failure("La versión de la APK no coincide con la anunciada")
         if (!UpdatePolicy.isNewer(info.versionCode, UpdateChecker.installedCode(context))) throw Failure("Ya tienes esta versión o una más nueva")
         if (Build.VERSION.SDK_INT >= 28) archive.applicationInfo?.let { it.sourceDir = apk.path; it.publicSourceDir = apk.path }
-        val installed = certs(pm.getPackageInfo(context.packageName, flags))
-        val candidate = certs(archive)
-        // Same rule Android applies: the update must carry the installed certificate.
-        if (installed.isEmpty() || candidate.isEmpty() || !candidate.containsAll(installed))
+        if (!UpdatePolicy.signerAccepted(certs(pm.getPackageInfo(context.packageName, flags)), certs(archive)))
             throw Failure("La APK está firmada con otra clave. No se instalará")
     }
 

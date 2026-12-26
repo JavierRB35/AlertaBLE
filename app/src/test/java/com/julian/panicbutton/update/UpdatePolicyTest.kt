@@ -37,6 +37,50 @@ class UpdatePolicyTest {
         assertFalse(UpdatePolicy.isNewer(120, 130L))
     }
 
+    // v1.7.1: a phone moved from the AndroidIDE key to the official one keeps the old key only as history.
+    private val old = "0".repeat(64)
+    private val official = "f".repeat(64)
+
+    @Test fun officialUpdateIsAcceptedAfterKeyTransition() {
+        val installed = SignerCerts(current = setOf(official), history = setOf(old, official))
+        assertTrue(UpdatePolicy.signerAccepted(installed, SignerCerts(setOf(official), setOf(official))))
+    }
+
+    @Test fun transitionApkIsAcceptedOverTheOldKey() {
+        val installed = SignerCerts(setOf(old), setOf(old))
+        assertTrue(UpdatePolicy.signerAccepted(installed, SignerCerts(setOf(official), setOf(old, official))))
+    }
+
+    @Test fun foreignOrMissingSignersAreRejected() {
+        val officialOnly = SignerCerts(setOf(official), setOf(official))
+        val oldOnly = SignerCerts(setOf(old), setOf(old))
+        val moved = SignerCerts(setOf(official), setOf(old, official))
+        assertFalse(UpdatePolicy.signerAccepted(officialOnly, oldOnly))
+        assertFalse(UpdatePolicy.signerAccepted(oldOnly, officialOnly))
+        assertFalse(UpdatePolicy.signerAccepted(moved, oldOnly)) // no way back to the old key
+        assertFalse(UpdatePolicy.signerAccepted(SignerCerts(emptySet(), emptySet()), officialOnly))
+        assertFalse(UpdatePolicy.signerAccepted(officialOnly, SignerCerts(emptySet(), emptySet())))
+    }
+
+    // v1.7.1: automatic installation.
+    @Test fun automaticInstallNeedsAndroid12AndThePermission() {
+        assertTrue(UpdatePolicy.autoInstallPossible(sdk = 31, canInstall = true, code = 171, refusedCode = 0))
+        assertFalse(UpdatePolicy.autoInstallPossible(sdk = 30, canInstall = true, code = 171, refusedCode = 0))
+        assertFalse(UpdatePolicy.autoInstallPossible(sdk = 35, canInstall = false, code = 171, refusedCode = 0))
+    }
+
+    @Test fun aVersionAndroidRefusedIsOfferedByHandUntilTheNextOne() {
+        assertFalse(UpdatePolicy.autoInstallPossible(sdk = 35, canInstall = true, code = 171, refusedCode = 171))
+        assertTrue(UpdatePolicy.autoInstallPossible(sdk = 35, canInstall = true, code = 172, refusedCode = 171))
+    }
+
+    @Test fun automaticInstallWaitsForAnIdlePhone() {
+        assertTrue(UpdatePolicy.idleForInstall(alert = false, call = false, screenOn = false))
+        assertFalse(UpdatePolicy.idleForInstall(alert = true, call = false, screenOn = false))
+        assertFalse(UpdatePolicy.idleForInstall(alert = false, call = true, screenOn = false))
+        assertFalse(UpdatePolicy.idleForInstall(alert = false, call = false, screenOn = true))
+    }
+
     @Test fun dueRespectsIntervalAndClockChanges() {
         val h = 60 * 60_000L
         assertTrue(UpdatePolicy.due(0L, 10L, h))

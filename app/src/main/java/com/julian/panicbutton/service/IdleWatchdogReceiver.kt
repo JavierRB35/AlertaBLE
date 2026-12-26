@@ -22,7 +22,10 @@ class IdleWatchdogReceiver : BroadcastReceiver() {
         // v1.4.0: piggy-back a rare update check (every 6 h, skipped during an alert, own thread).
         runCatching {
             com.julian.panicbutton.update.UpdateChecker.checkIfDue(context,
-                com.julian.panicbutton.update.UpdatePolicy.BACKGROUND_INTERVAL_MS)
+                com.julian.panicbutton.update.UpdatePolicy.BACKGROUND_INTERVAL_MS) { info ->
+                // v1.7.1: a known update installs itself on the first watchdog pass with the phone idle.
+                if (info != null) com.julian.panicbutton.update.AutoUpdate.installIfIdle(context, info)
+            }
         }
     }
 }

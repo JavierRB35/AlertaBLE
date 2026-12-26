@@ -31,8 +31,10 @@
     <uses-permission android:name="android.permission.REQUEST_COMPANION_RUN_IN_BACKGROUND" />
     <!-- v1.4.0: ONLY for the official update channel (update/UpdatePolicy.kt). Alerts never use it. -->
     <uses-permission android:name="android.permission.INTERNET" />
-    <!-- v1.4.0: lets the user approve a verified update from inside the app; never silent. -->
+    <!-- v1.4.0: lets the app install its own verified updates once the user allows it. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- v1.7.1: Android 12+ only lets an app update ITSELF this way (update/AutoUpdate.kt). -->
+    <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
     <application android:allowBackup="false" android:icon="@drawable/alerta_ble_logo" android:roundIcon="@drawable/alerta_ble_logo" android:label="Alerta BLE"
         android:supportsRtl="true" android:theme="@style/Theme.PanicButton">
         <activity android:name=".MainActivity" android:exported="true">
@@ -55,6 +57,7 @@
             </intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/help_widget_info" />
         </receiver>
+        <receiver android:name=".update.AutoUpdateReceiver" android:exported="false" />
         <receiver android:name=".service.ControlReceiver" android:exported="false" android:directBootAware="true" />
         <receiver android:name=".service.IdleWatchdogReceiver" android:exported="false" android:directBootAware="true" />
         <receiver android:name=".sms.SmsStatusReceiver" android:exported="false" android:directBootAware="true" />

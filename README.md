@@ -1,4 +1,4 @@
-# AlertaBLE v1.7.0
+# AlertaBLE v1.7.1
 
 Primera versión estable para uso personal de **Alerta BLE** sobre el entorno AndroidIDE-Rv2 validado del proyecto.
 
@@ -37,6 +37,12 @@ Para cada Shelly nuevo conviene ejecutar una vez **Comprobar baliza + buzzer She
 - Tras compilar, usa el AAPT2 de AndroidIDE para leer el APK real y exige `versionCode 120` y `versionName 1.2.0`.
 - Si el APK no contiene exactamente esos metadatos, el script termina con error y **no lo copia a Descargas**.
 
+## Novedades v1.7.1 — actualizaciones automáticas y paso a la versión oficial sin desinstalar
+
+- **Las actualizaciones se instalan sin preguntar** en Android 12 o posterior, con la vigilancia activada, la pantalla apagada y sin alerta ni llamada en curso. Hay que permitirlo una vez en **Configuración → Permitir que se instalen solas**. Si Android exige confirmar, se avisa como antes.
+- El actualizador acepta las versiones oficiales en un móvil que antes usaba la clave de AndroidIDE. No cambia nada más.
+- `.github/workflows/transition-apk.yml` genera una **APK de transición**: la oficial ya publicada, firmada además con la rotación de la clave antigua a la oficial. Se instala encima de una versión compilada con AndroidIDE y conserva la configuración. Detalle en `RELEASE_v1.7.1.md`.
+
 ## Novedades v1.7.0 — botón de ayuda en la pantalla de inicio
 
 - **Widget «Pedir ayuda»**: tres toques seguidos (hasta 4 s entre cada uno) inician la misma ALERTA real que el botón físico. Uno o dos toques no hacen nada.
@@ -74,7 +80,7 @@ Para cada Shelly nuevo conviene ejecutar una vez **Comprobar baliza + buzzer She
 - Mismo modelo que Nexo Android. El código sigue **privado**; las APK firmadas y un `latest.json` se publican en el repositorio **público** `JavierRB35/alertable-updates`.
 - Cada cambio que llega a `main` con la CI en verde se compila en modo *release* y se firma con la **clave de publicación de AlertaBLE** (solo existe como secreto de GitHub y en una copia privada del propietario), se comprueba su huella y se publica solo si `versionCode` es mayor que el publicado (`.github/workflows/publish-updates.yml`). Las notas para el usuario están en `.github/update-notes.json`.
 - La app consulta el canal al abrirse (cada 30 min como máximo) y en segundo plano cada 6 h, aprovechando el despertador de vigilancia. Avisa con una notificación y un diálogo «Instalar actualización / Más tarde». También en Configuración → **Buscar actualizaciones**.
-- Antes de abrir el instalador de Android comprueba: enlace oficial exacto, huella SHA-256, tamaño, paquete, versión superior y **mismo certificado** que la app instalada. La instalación nunca es silenciosa.
+- Antes de abrir el instalador de Android comprueba: enlace oficial exacto, huella SHA-256, tamaño, paquete, versión superior y **mismo certificado** que la app instalada. Desde la v1.7.1 puede instalarse sin confirmar, con las mismas comprobaciones.
 - **Nunca** comprueba ni instala durante una alerta. El permiso de Internet se usa solo para este canal.
 - Requisitos en GitHub (una sola vez): secretos `ALERTABLE_SIGNING_KEYSTORE_BASE64`, `ALERTABLE_SIGNING_PASSWORD` y `ALERTABLE_UPDATE_PUBLISH_TOKEN`, y variable `ALERTABLE_CERT_SHA256`. Sin ellos, el flujo no publica nada.
 
@@ -259,7 +265,7 @@ El script usa deliberadamente `sh ./gradlew`, `JAVA_OPTS=-Xmx768m`, `--no-daemon
 
 ## Nota sobre firma
 
-**Desde v1.4.0 la versión oficial es la del canal `alertable-updates`**, firmada con la clave de publicación de AlertaBLE (huella `42:7B:1E:…:12:62`). Una APK compilada en el móvil con `build-on-phone.sh` va firmada con la clave de AndroidIDE y **no se instala encima** de la oficial (ni al revés): úsala solo para pruebas en otro dispositivo.
+**Desde v1.4.0 la versión oficial es la del canal `alertable-updates`**, firmada con la clave de publicación de AlertaBLE (huella `42:7B:1E:…:12:62`). Una APK compilada en el móvil con `build-on-phone.sh` va firmada con la clave de AndroidIDE y **no se instala encima** de la oficial (ni al revés): úsala solo para pruebas en otro dispositivo. Para pasar de la clave de AndroidIDE a la oficial sin perder la configuración existe la APK de transición (`RELEASE_v1.7.1.md`).
 
 El flujo `build-on-phone.sh` genera el APK `debug` habitual para mantener compatibilidad con las instalaciones anteriores realizadas en el teléfono. Esta es la **release funcional v1.4.0 para instalación directa**.
 
